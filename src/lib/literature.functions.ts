@@ -32,6 +32,7 @@ export interface LiteratureItem {
   authors: string;
   journal: string;
   year: string;
+  publicationDate?: string;
   doi: string | null;
   pmid: string | null;
   pmcid: string | null;
@@ -147,7 +148,7 @@ async function pubmed(term: string, retmax: number): Promise<Array<Record<string
   for (const m of xml.matchAll(/<PubmedArticle>[\s\S]*?<\/PubmedArticle>/g)) {
     const a = m[0];
     const pmid = tag(a, "PMID");
-    const authors = [...a.matchAll(/<Author[\s>][\s\S]*?<\/Author>/g)].slice(0, 40).map((x) => {
+    const authors = [...a.matchAll(/<Author[\s>][\s\S]*?<\/Author>/g)].map((x) => {
       const last = tag(x[0], "LastName"); const init = tag(x[0], "Initials");
       return last ? `${last} ${init}`.trim() : tag(x[0], "CollectiveName");
     }).filter(Boolean);
@@ -159,9 +160,10 @@ async function pubmed(term: string, retmax: number): Promise<Array<Record<string
     out.push({
       title: tag(a, "ArticleTitle"),
       abstractText: tag(a, "Abstract"),
-      authorString: authors.join(", ").slice(0, 600),
+      authorString: authors.join(", "),
       journalTitle: tag(a, "Title") && a.includes("<Journal>") ? tag(a.slice(a.indexOf("<Journal>")), "Title") : "",
       pubYear: year,
+      publicationDate: tag(a, "PubDate") || year,
       doi, pmid, pmcid,
       isOpenAccess: pmcid ? "Y" : "N", source: "PubMed",
       pubTypeList: { pubType: pubTypes },
@@ -201,9 +203,9 @@ async function openAlex(phrases: string[], ing: string[], from: number, toDate: 
     const pmcRaw = w.ids?.pmcid ? String(w.ids.pmcid).split("/").pop() : null;
     return {
       title: w.title ?? w.display_name ?? "", abstractText: abstract,
-      authorString: (w.authorships ?? []).slice(0, 20).map((a: any) => a.author?.display_name).filter(Boolean).join(", "),
+      authorString: (w.authorships ?? []).map((a: any) => a.author?.display_name).filter(Boolean).join(", "),
       journalTitle: w.primary_location?.source?.display_name ?? "",
-      pubYear: String(w.publication_year ?? ""), doi, pmid, pmcid: pmcRaw,
+      pubYear: String(w.publication_year ?? ""), publicationDate: String(w.publication_date ?? ""), doi, pmid, pmcid: pmcRaw,
       isOpenAccess: w.open_access?.is_oa ? "Y" : "N",
       pubTypeList: { pubType: [w.type === "review" ? "Review" : "Journal Article"] }, source: "OpenAlex",
     };
@@ -211,14 +213,14 @@ async function openAlex(phrases: string[], ing: string[], from: number, toDate: 
 }
 
 async function semanticScholar(phrases: string[], ing: string[], from: number, to: number): Promise<Raw[]> {
-  const url = `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(freeQuery(phrases, ing))}&year=${from}-${to}&limit=50&fields=title,abstract,authors,venue,year,externalIds,publicationTypes,isOpenAccess`;
+  const url = `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(freeQuery(phrases, ing))}&year=${from}-${to}&limit=50&fields=title,abstract,authors,venue,year,publicationDate,externalIds,publicationTypes,isOpenAccess`;
   const j = await getJson<{ data?: Array<Record<string, any>> }>(url);
   return (j.data ?? []).map((p) => {
     const types: string[] = p.publicationTypes ?? [];
     return {
       title: p.title ?? "", abstractText: p.abstract ?? "",
-      authorString: (p.authors ?? []).slice(0, 20).map((a: any) => a.name).join(", "),
-      journalTitle: p.venue ?? "", pubYear: String(p.year ?? ""),
+      authorString: (p.authors ?? []).map((a: any) => a.name).join(", "),
+      journalTitle: p.venue ?? "", pubYear: String(p.year ?? ""), publicationDate: String(p.publicationDate ?? p.year ?? ""),
       doi: p.externalIds?.DOI ?? null, pmid: p.externalIds?.PubMed ?? null,
       pmcid: p.externalIds?.PubMedCentral ? `PMC${String(p.externalIds.PubMedCentral).replace(/^PMC/, "")}` : null,
       isOpenAccess: p.isOpenAccess ? "Y" : "N",
@@ -233,8 +235,9 @@ async function crossref(phrases: string[], ing: string[], from: number, toDate: 
   const j = await getJson<{ message?: { items?: Array<Record<string, any>> } }>(url);
   return (j.message?.items ?? []).map((w) => ({
     title: (w.title ?? [""])[0], abstractText: xmlText(String(w.abstract ?? "")).replace(/^Abstract\s*/i, ""),
-    authorString: (w.author ?? []).slice(0, 20).map((a: any) => `${a.family ?? ""} ${a.given?.[0] ?? ""}`.trim()).join(", "),
+    authorString: (w.author ?? []).map((a: any) => `${a.family ?? ""} ${a.given ?? ""}`.trim()).join(", "),
     journalTitle: (w["container-title"] ?? [""])[0], pubYear: String(w.issued?.["date-parts"]?.[0]?.[0] ?? ""),
+    publicationDate: (w.issued?.["date-parts"]?.[0] ?? []).join("-"),
     doi: w.DOI ?? null, pmid: null, pmcid: null, isOpenAccess: "N",
     pubTypeList: { pubType: ["Journal Article"] }, source: "Crossref",
   }));
@@ -350,9 +353,10 @@ export const searchLiterature = createServerFn({ method: "POST" })
           if (openAccess) relevance += 0.5;
           return {
             title,
-            authors: String(r.authorString ?? "").slice(0, 300),
+            authors: String(r.authorString ?? ""),
             journal: String(r.journalTitle ?? r.bookOrReportDetails ?? ""),
             year: String(r.pubYear ?? ""),
+            publicationDate: String(r.publicationDate ?? r.firstPublicationDate ?? r.pubDate ?? r.pubYear ?? ""),
             doi, pmid, pmcid, url,
             abstract,
             pubType,

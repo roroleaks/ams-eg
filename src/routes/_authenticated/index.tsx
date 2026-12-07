@@ -812,33 +812,103 @@ function Index() {
                           key={i}
                           className="rounded-xl border border-border/70 bg-background p-4 transition-colors hover:border-primary/30"
                         >
-                          <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                            <Badge
-                              variant="secondary"
-                              className="rounded-full text-[10px] font-medium"
+                          <details className="group">
+                            <summary
+                              aria-label={`Show full paper details: ${l.title}`}
+                              className="flex cursor-pointer list-none items-start justify-between gap-3 marker:content-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              {l.pubType.split(";")[0]}
-                            </Badge>
-                            <span className="text-[11px] text-muted-foreground">{l.year}</span>
-                          </div>
-                          <a
-                            href={l.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-sm font-semibold leading-snug text-foreground hover:text-primary hover:underline"
-                          >
-                            {l.title}
-                          </a>
-                          {l.authors && (
-                            <p className="mt-1 text-xs text-muted-foreground">{l.authors}</p>
-                          )}
-                          <p className="mt-0.5 text-xs italic text-muted-foreground">{l.journal}</p>
-                          {l.validated && (
-                            <p className="mt-1 text-xs text-primary">
-                              ✓ Validated{l.validationNote ? ` — ${l.validationNote}` : ""}
-                            </p>
-                          )}
-                          <LitLinks item={l} />
+                              <span className="min-w-0 flex-1">
+                                <span className="mb-1.5 flex flex-wrap items-center gap-2">
+                                  <Badge
+                                    variant="secondary"
+                                    className="rounded-full text-[10px] font-medium"
+                                  >
+                                    {l.pubType.split(";")[0]}
+                                  </Badge>
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {l.publicationDate || l.year}
+                                  </span>
+                                </span>
+                                <span className="block line-clamp-2 break-words text-sm font-semibold leading-snug text-foreground">
+                                  {l.title}
+                                </span>
+                                <span className="mt-1 block break-words text-xs text-muted-foreground">
+                                  {[l.journal, l.authors].filter(Boolean).join(" · ")}
+                                </span>
+                              </span>
+                              <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                            </summary>
+
+                            <div className="mt-4 space-y-4 border-t border-border/70 pt-4">
+                              <div>
+                                <h3 className="text-xs font-semibold text-muted-foreground">Full title</h3>
+                                <p className="mt-1 break-words text-sm font-medium leading-relaxed text-foreground">
+                                  {l.title}
+                                </p>
+                              </div>
+                              <dl className="grid gap-3 text-xs sm:grid-cols-2">
+                                <div className="min-w-0">
+                                  <dt className="font-semibold text-muted-foreground">Authors</dt>
+                                  <dd className="mt-1 break-words leading-relaxed text-foreground">
+                                    {l.authors || "Not reported"}
+                                  </dd>
+                                </div>
+                                <div className="min-w-0">
+                                  <dt className="font-semibold text-muted-foreground">Journal</dt>
+                                  <dd className="mt-1 break-words leading-relaxed text-foreground">
+                                    {l.journal || "Not reported"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-semibold text-muted-foreground">Publication date</dt>
+                                  <dd className="mt-1 text-foreground">
+                                    {l.publicationDate || l.year || "Not reported"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-semibold text-muted-foreground">Study type</dt>
+                                  <dd className="mt-1 text-foreground">{l.pubType}</dd>
+                                </div>
+                              </dl>
+                              <section>
+                                <h3 className="text-xs font-semibold text-muted-foreground">Abstract</h3>
+                                <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-foreground/90">
+                                  {l.abstract || "An abstract was not supplied by the source."}
+                                </p>
+                              </section>
+                              <div className="flex flex-col gap-2 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                                <a
+                                  href={
+                                    l.pmcid
+                                      ? `https://pmc.ncbi.nlm.nih.gov/articles/${l.pmcid}/`
+                                      : l.doi
+                                        ? `https://doi.org/${l.doi}`
+                                        : l.pmid
+                                          ? `https://europepmc.org/article/MED/${l.pmid}`
+                                          : l.url
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() =>
+                                    track({
+                                      event_type: "reference_opened",
+                                      reference_id: l.doi ?? l.pmid ?? l.pmcid ?? l.title,
+                                    })
+                                  }
+                                  className="inline-flex w-fit items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+                                >
+                                  <Link2 className="h-3.5 w-3.5" />
+                                  {l.pmcid ? "Open full text at PMC" : l.doi ? "Open publisher article page" : "Open article page"}
+                                </a>
+                                <LitLinks item={l} />
+                              </div>
+                              {l.validated && (
+                                <p className="text-xs text-primary">
+                                  ✓ Validated{l.validationNote ? ` — ${l.validationNote}` : ""}
+                                </p>
+                              )}
+                            </div>
+                          </details>
                         </li>
                       ))}
                     </ol>
