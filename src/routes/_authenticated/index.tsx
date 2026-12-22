@@ -34,9 +34,10 @@ import { loadEmbeddings } from "@/lib/search";
 import { matchProducts, loadComplaintEmbeddings, type ProductMatch } from "@/lib/complaint-match";
 import { embedQuery } from "@/lib/embed.functions";
 import { summarizeProductReport } from "@/lib/product-report.functions";
-import { PRODUCT_INGREDIENTS } from "@/data/product-ingredients";
+import { searchIngredients } from "@/data/product-ingredients";
 import { searchLiterature, type LiteratureItem } from "@/lib/literature.functions";
-import { supportsProduct } from "@/lib/literature-relevance";
+import { papersForProduct } from "@/lib/literature-relevance";
+import { complaintPhrases, complaintTokens, coreTokens } from "@/lib/complaint-phrases";
 import { logSearch } from "@/lib/analytics.functions";
 import {
   touchProfile,
@@ -291,12 +292,10 @@ function Index() {
 
   // Active ingredients of the matched products: literature must link the
   // complaint to these components, not just mention the complaint.
-  const litIngredients = useMemo(() => {
-    const out = new Set<string>();
-    for (const m of matches.slice(0, 4))
-      for (const i of PRODUCT_INGREDIENTS[m.product] ?? []) out.add(i.name);
-    return [...out].slice(0, 20);
-  }, [matches]);
+  const litIngredients = useMemo(
+    () => searchIngredients(matches.slice(0, 4).map((m) => m.product)),
+    [matches],
+  );
 
   // Fetch recent literature for the complaint (cached server-side). Runs in the
   // background and can never hold the page in a loading state: the server call
@@ -315,7 +314,7 @@ function Index() {
     setLitLoading(true);
     setLitError(null);
     const handle = setTimeout(() => {
-      literatureFn({ data: { query: q, yearsBack: 5, limit: 12, ingredients: litIngredients } })
+      literatureFn({ data: { query: q, yearsBack: 5, limit: 25, ingredients: litIngredients } })
         .then(({ items, error }) => {
           if (cancelled) return;
           litSettledRef.current = true;
@@ -425,7 +424,7 @@ function Index() {
       let lit = literature;
       if (useLiterature && lit.length === 0) {
         try {
-          const { items } = await literatureFn({ data: { query, yearsBack: 5, limit: 12, ingredients: litIngredients } });
+          const { items } = await literatureFn({ data: { query, yearsBack: 5, limit: 25, ingredients: litIngredients } });
           lit = items;
           setLiterature(items);
         } catch {
@@ -792,6 +791,7 @@ function Index() {
                       match={m}
                       complaint={query}
                       literature={literature}
+                      literatureReady={useLiterature && !!session && !litLoading && !litError}
                       canFavorite={!!session}
                       favorited={favorites.has(`product:${m.product}`)}
                       onToggleFavorite={() => onToggleFavorite("product", m.product, m.product)}
@@ -803,11 +803,11 @@ function Index() {
                   <Collapsible
                     className="mt-8"
                     icon={<BookOpen className="h-4 w-4 text-primary" />}
-                    title={`Recent peer-reviewed literature (${literature.length})`}
+                    title={`Recent peer-reviewed literature (${Math.min(literature.length, 12)})`}
                     subtitle="PubMed · PMC · Europe PMC · last 5 years"
                   >
                     <ol className="space-y-3">
-                      {literature.map((l, i) => (
+                      {literature.slice(0, 12).map((l, i) => (
                         <li
                           key={i}
                           className="rounded-xl border border-border/70 bg-background p-4 transition-colors hover:border-primary/30"
@@ -1386,12 +1386,13 @@ function Markdown({ children }: { children: string }) {
 
 /* ---------- Product card ---------- */
 
+// Based on AMS catalogue passages only, so the labels must not suggest clinical proof.
 function evidenceLevel(match: ProductMatch) {
   const n = match.passages.length;
   if (match.score >= 0.75 && n >= 3)
-    return { label: "Strong evidence", cls: "border-transparent bg-success/15 text-success" };
+    return { label: "Strong catalogue match", cls: "border-transparent bg-success/15 text-success" };
   if (n >= 1)
-    return { label: "Moderate evidence", cls: "border-transparent bg-warning/20 text-warning-foreground" };
+    return { label: "Catalogue match", cls: "border-transparent bg-warning/20 text-warning-foreground" };
   return { label: "Clinical recommendation", cls: "border-border bg-muted text-muted-foreground" };
 }
 
@@ -1399,6 +1400,7 @@ function ProductCard({
   match,
   complaint,
   literature,
+  literatureReady,
   canFavorite,
   favorited,
   onToggleFavorite,
@@ -1407,6 +1409,8 @@ function ProductCard({
   match: ProductMatch;
   complaint: string;
   literature: LiteratureItem[];
+  /** True once the literature search has finished without an error. */
+  literatureReady: boolean;
   canFavorite: boolean;
   favorited: boolean;
   onToggleFavorite: () => void;
@@ -1417,21 +1421,14 @@ function ProductCard({
   const evidence = evidenceLevel(match);
 
   const rationale = match.passages[0]?.text ?? null;
-  const relevantLit = useMemo(() => {
-    const terms = [complaint, ...match.matchedIndications]
-      .join(" ")
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((t) => t.length > 3);
-    const ingredients = (PRODUCT_INGREDIENTS[match.product] ?? []).map(i => i.name);
-    const scored = literature.filter(l => supportsProduct(l, ingredients)).map((l) => {
-      const hay = `${l.title} ${l.abstract}`.toLowerCase();
-      const hits = terms.reduce((s, t) => s + (hay.includes(t) ? 1 : 0), 0);
-      return { l, hits };
-    });
-    scored.sort((a, b) => b.hits - a.hits || a.l.evidenceRank - b.l.evidenceRank);
-    return scored.slice(0, 2).map((s) => s.l);
-  }, [literature, complaint, match.matchedIndications, match.product]);
+  const relevantLit = useMemo(
+    () =>
+      papersForProduct(literature, match.product, {
+        phrases: complaintPhrases(complaint),
+        core: coreTokens(complaintTokens(complaint)),
+      }),
+    [literature, complaint, match.product],
+  );
 
   return (
     <article
@@ -1514,26 +1511,42 @@ function ProductCard({
           </p>
         </Section>
 
-        {relevantLit.length > 0 && (
+        {(relevantLit.length > 0 || literatureReady) && (
           <Section title="Evidence & literature rationale" icon={<FlaskConical className="h-3.5 w-3.5" />}>
-            <ul className="space-y-2">
-              {relevantLit.map((l, i) => (
-                <li key={i} className="text-xs leading-relaxed text-foreground/90">
-                  <a
-                    href={l.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-primary hover:underline"
-                  >
-                    {l.title.slice(0, 120)}
-                  </a>
-                  <span className="text-muted-foreground">
-                    {" "}
-                    — {l.journal}, {l.year}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {relevantLit.length > 0 ? (
+              <>
+                <ul className="space-y-2">
+                  {relevantLit.map(({ paper: l, match: link }) => (
+                    <li key={l.url} className="text-xs leading-relaxed text-foreground/90">
+                      <a
+                        href={l.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {l.title.slice(0, 120)}
+                      </a>
+                      <span className="text-muted-foreground">
+                        {" "}
+                        — {l.journal}, {l.year}
+                      </span>
+                      <span className="mt-0.5 block text-muted-foreground">
+                        {link.level === "direct" ? "Direct match" : "Partial match"} · Studied ingredient:{" "}
+                        {link.ingredients.join(", ")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                  Evidence is for the ingredient, not for this product. Doses in studies may differ from the label.
+                </p>
+              </>
+            ) : (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                This search found no recent human trial or systematic review linking this product&apos;s key label
+                ingredients to this complaint.
+              </p>
+            )}
           </Section>
         )}
 

@@ -1,4 +1,6 @@
 /** Deterministic, conservative clinical evidence rules shared with regression tests. */
+import { INGREDIENT_DEFS, PRODUCT_INGREDIENTS } from "@/data/product-ingredients";
+
 export interface EvidenceCandidate {
   title: string;
   abstract: string;
@@ -15,15 +17,7 @@ export function mentions(text: string, phrase: string): boolean {
   return !!p && (` ${normalize(text)} `).includes(` ${p} `);
 }
 
-export function supportsProduct(i: EvidenceCandidate, ingredients: string[]): boolean {
-  return ingredients.some(name => {
-    const base = name.replace(/\([^)]*\)/g, "").replace(/\bextract\b/gi, "").trim();
-    const aliases = name.match(/\(([^)]+)\)/)?.[1]?.split(/[,/]/) ?? [];
-    return [base, ...aliases].some(term => term.trim().length > 2 && mentions(`${i.title} ${i.abstract}`, term));
-  });
-}
-
-const NOTICE = /\b(retract(?:ed|ion)|erratum|corrigendum|expression of concern|author'?s? reply|study protocol)\b|^(?:correction|comment|letter|reply)\b/i;
+const NOTICE = /\b(retract(?:ed|ion)|erratum|corrigendum|expression of concern|author'?s? reply|study protocol|protocol for)\b|^(?:correction|comment|letter|reply)\b/i;
 const PRECLINICAL = /\b(mice|mouse|murine|rats?|rodents?|zebrafish|rabbits?|chickens?|roosters?|poultry|broilers?|heifers?|bovine|porcine|livestock|cell lines?|cell culture|granulosa cells|animal model|in vitro study|in vitro experiment)\b/i;
 const SYSTEMATIC = /\b(systematic (?:review|literature review)|meta[ -]analys(?:is|es)|practice guideline|consensus statement)\b/i;
 const TRIAL = /\b(randomi[sz]ed(?: controlled)? (?:clinical )?(?:trial|study)|randomi[sz]ed[ ,\w-]{0,50}(?:placebo|double[ -]blind|controlled)|placebo[ -]controlled|double[ -]blind)\b/i;
@@ -86,4 +80,127 @@ export function dedupeEvidenceRaw(list: Record<string, unknown>[]): Record<strin
     entries.push(merged);
   }
   return entries;
+}
+
+// ---- Linking a paper to the ingredients printed on a product label --------
+
+export interface PaperText { title: string; abstract: string }
+
+const norm = (s: string) =>
+  s.toLowerCase().replace(/α/g, "alpha").replace(/β/g, "beta").replace(/ω/g, "omega")
+    .replace(/['’]/g, "").replace(/[^a-z0-9.;:!?%]+/g, " ").replace(/\s+/g, " ").trim();
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const uniq = (a: string[]) => [...new Set(a)];
+
+/** Longer names that contain a shorter one but are a different substance. */
+const DIFFERENT: Record<string, string[]> = {
+  "L-carnitine": ["acetyl l carnitine", "l acetyl carnitine", "acetyl carnitine", "propionyl l carnitine", "propionyl carnitine"],
+  "Glutathione": ["glutathione peroxidase", "glutathione reductase", "glutathione s transferase"],
+  "L-arginine": ["arginine vasopressin", "dimethyl arginine", "dimethylarginine"],
+  "Calcium": ["calcium channel", "calcium dobesilate"],
+  "Iron": ["iron overload"],
+  "Copper": ["copper iud", "copper t", "copper intrauterine"],
+  "Biotin": ["biotin streptavidin"],
+};
+
+/**
+ * Names to send to the literature databases. Every ingredient's main name comes
+ * first, then every second name, so a cut-off never drops an ingredient.
+ */
+export function searchTerms(names: string[], max = 48): string[] {
+  const lists = names.map((n) => (INGREDIENT_DEFS[n]?.terms ?? [n]).map((t) => t.replace(/["()]/g, "")).filter((t) => t.length > 2));
+  const out = new Set<string>();
+  for (let k = 0; lists.some((l) => k < l.length); k++)
+    for (const l of lists) {
+      const t = l[k];
+      if (t && out.size < max) out.add(t);
+    }
+  return [...out];
+}
+
+function pattern(name: string, paper: string): RegExp | null {
+  const def = INGREDIENT_DEFS[name];
+  if (!def) return null;
+  const full = uniq(def.terms.map(norm));
+  const re = (list: string[]) => new RegExp(`(?<![a-z0-9])(?:${[...list].sort((a, b) => b.length - a.length).map(esc).join("|")})(?![a-z0-9])`, "g");
+  if (!re(full).test(paper)) return null;
+  return re([...full, ...(def.abbr ?? []).map(norm)]);
+}
+
+const mask = (name: string, text: string) =>
+  (DIFFERENT[name] ?? []).reduce((t, d) => t.replace(new RegExp(`(?<![a-z0-9])${esc(d)}(?![a-z0-9])`, "g"), " other "), text);
+
+const GIVEN = /\b(supplement\w*|co ?treatment|treat(?:ed|ment|ing)?|therap\w+|administ\w+|receiv\w+|oral(?:ly)?|intervention|efficacy|effective\w*|effects? of|versus|vs|combin\w+|plus|extracts?|prophyla\w+|dose|doses|dosage|adjuvant|prevent\w*)\b/;
+const LEVEL_AFTER = /^\s*(?:levels?|concentrations?|status|deficien\w+|insufficien\w+|content)\b/;
+const LEVEL_BEFORE = /\b(?:serum|plasma|circulating|seminal|follicular fluid|dietary)\s+(?:levels? of |concentrations? of )?$/;
+
+/** Where the paper gives the ingredient to people (not where it only measures it). */
+function studied(paper: PaperText, name: string): { title: boolean; body: boolean } {
+  const title = mask(name, norm(paper.title));
+  const body = mask(name, norm(paper.abstract));
+  const re = pattern(name, `${title} . ${body}`);
+  if (!re) return { title: false, body: false };
+  const given = (s: string, needsCue: boolean) => {
+    for (const m of s.matchAll(re)) {
+      const before = s.slice(Math.max(0, m.index - 70), m.index);
+      const after = s.slice(m.index + m[0].length, m.index + m[0].length + 70);
+      if (LEVEL_AFTER.test(after) || LEVEL_BEFORE.test(before)) continue;
+      if (!needsCue || GIVEN.test(before) || GIVEN.test(after)) return true;
+    }
+    return false;
+  };
+  return { title: given(title, false), body: body.split(/(?<=[.;!?])\s+/).some((s) => given(s, true)) };
+}
+
+export function isStudied(paper: PaperText, name: string): boolean {
+  const s = studied(paper, name);
+  return s.title || s.body;
+}
+
+export interface ProductMatchResult {
+  /**
+   * direct     = the title names both a key label ingredient and the complaint.
+   * partial    = a key label ingredient was given, but only the ingredient OR the complaint
+   *              is in the title (it is one of several things studied).
+   * supporting = only a minor label ingredient was studied: do not show as product evidence.
+   * none       = no link to this product's label.
+   */
+  level: "direct" | "partial" | "supporting" | "none";
+  ingredients: string[];
+}
+
+export interface ComplaintWording {
+  /** The complaint and its known synonyms. */
+  phrases: string[];
+  /** The essential words of the complaint; all must be present. */
+  core: string[];
+}
+
+export function matchPaperToProduct(paper: PaperText, product: string, complaint: ComplaintWording): ProductMatchResult {
+  const hits = (PRODUCT_INGREDIENTS[product] ?? [])
+    .map((i) => ({ ...i, ...studied(paper, i.name) }))
+    .filter((i) => i.title || i.body);
+  const names = (list: typeof hits) => list.map((i) => i.name);
+  const key = hits.filter((i) => i.role === "key");
+  const titled = key.filter((i) => i.title);
+  const aboutComplaint = complaint.phrases.some((p) => mentions(paper.title, p))
+    || (complaint.core.length > 0 && complaint.core.every((t) => mentions(paper.title, t)));
+  if (titled.length) return { level: aboutComplaint ? "direct" : "partial", ingredients: names(titled) };
+  if (key.length && aboutComplaint) return { level: "partial", ingredients: names(key) };
+  if (hits.length && !key.length) return { level: "supporting", ingredients: names(hits) };
+  return { level: "none", ingredients: [] };
+}
+
+const ORDER = { direct: 0, partial: 1, supporting: 2, none: 3 } as const;
+
+/** Papers to show on one product card, best first. An empty list is a valid result. */
+export function papersForProduct<T extends PaperText & { evidenceRank: number; year: string }>(
+  papers: T[], product: string, complaint: ComplaintWording, limit = 2,
+): Array<{ paper: T; match: ProductMatchResult }> {
+  return papers
+    .map((paper) => ({ paper, match: matchPaperToProduct(paper, product, complaint) }))
+    .filter((x) => x.match.level === "direct" || x.match.level === "partial")
+    .sort((a, b) => ORDER[a.match.level] - ORDER[b.match.level]
+      || a.paper.evidenceRank - b.paper.evidenceRank || Number(b.paper.year) - Number(a.paper.year))
+    .slice(0, limit);
 }

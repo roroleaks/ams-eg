@@ -1,24 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { PRODUCT_DB } from "@/data/complaints";
-import { dedupeEvidenceRaw, evidenceTier, mentions, qualifiesEvidence } from "@/lib/literature-relevance";
-
-// Clinical synonyms for the searched complaint: if the query matches a known
-// complaint label or alias, search PubMed with every known phrasing of that
-// complaint (e.g. "isolated asthenospermia" also tries "asthenozoospermia").
-function complaintPhrases(query: string): string[] {
-  const clean = query.replace(/["()]/g, "").trim();
-  const n = clean.toLowerCase();
-  const out = new Set<string>([clean]);
-  for (const p of PRODUCT_DB)
-    for (const c of p.complaints) {
-      const texts = [c.label, ...(c.aliases ?? [])];
-      if (texts.some((t) => t.toLowerCase() === n))
-        for (const t of texts) out.add(t);
-    }
-  return [...out].filter((t) => t.length > 2).slice(0, 8);
-}
+import { complaintPhrases, complaintTokens, coreTokens } from "@/lib/complaint-phrases";
+import { dedupeEvidenceRaw, evidenceTier, isStudied, qualifiesEvidence, searchTerms } from "@/lib/literature-relevance";
 
 const Input = z.object({
   query: z.string().min(1).max(500),
@@ -59,30 +43,6 @@ function normalizeQuery(q: string): string {
   return q.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-
-function ingredientTerms(names: string[]): string[] {
-  const out = new Set<string>();
-  for (const n of names) {
-    const inner = n.match(/\(([^)]+)\)/)?.[1];
-    const base = n.replace(/\([^)]*\)/g, "").replace(/\bextract\b/gi, "").trim();
-    if (base.length > 2) out.add(base);
-    if (inner) for (const t of inner.split(/[,/]/)) if (t.trim().length > 2) out.add(t.trim());
-  }
-  return [...out].map((t) => t.replace(/["()]/g, "")).slice(0, 24);
-}
-
-const STOP = new Set(["the","and","or","of","in","for","with","to","a","an","on","due","patient","women","men"]);
-// Qualifier words that must not be required in the keyword fallback: a paper
-// about "uterine fibroid" is relevant to "small uterine fibroid" even if it
-// never says "small".
-const QUALIFIER = new Set(["small","medium","severe","low","high","first","second","isolated","suspected","diagnosed","confirmed","possible","poor","progressive","recurrent","young","advanced","stage","grade","below","related","pre","post","operative","support","index","rate","level","concentration","changes","cyclic","cyclical","benign","triple","defect","idiopathic","unexplained"]);
-function coreTokens(toks: string[]): string[] {
-  const core = toks.filter((t) => !QUALIFIER.has(t) && !/^\d+$/.test(t));
-  return core.length ? core : toks;
-}
-function complaintTokens(q: string): string[] {
-  return q.toLowerCase().replace(/[^a-z0-9\- ]+/g, " ").split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t));
-}
 
 async function epmc(query: string, pageSize: number) {
   const url = new URL("https://www.ebi.ac.uk/europepmc/webservices/rest/search");
@@ -267,7 +227,7 @@ export const searchLiterature = createServerFn({ method: "POST" })
         // to at least one active ingredient of the matched products. Europe
         // PMC (free PubMed/PMC API) is queried for complaint AND ingredient in
         // title/abstract, peer-reviewed only, then re-ranked locally.
-        const ingTerms = ingredientTerms(data.ingredients ?? []);
+        const ingTerms = searchTerms(data.ingredients ?? []);
         const toks = complaintTokens(data.query);
         const phrases = complaintPhrases(data.query);
         const core = coreTokens(toks);
@@ -339,12 +299,9 @@ export const searchLiterature = createServerFn({ method: "POST" })
           const abstract = String(r.abstractText ?? "").replace(/<[^>]+>/g, "");
           const tl = title.toLowerCase();
           const al = abstract.toLowerCase();
-          const matchedIngredients = ingTerms.filter((t) => mentions(abstract, t) || mentions(title, t));
+          const matchedIngredients = (data.ingredients ?? []).filter((n) => isStudied({ title, abstract }, n));
           let relevance = 0;
-          for (const t of ingTerms) {
-            const k = t.toLowerCase();
-            if (tl.includes(k)) relevance += 3; else if (al.includes(k)) relevance += 1;
-          }
+          for (const n of matchedIngredients) relevance += isStudied({ title, abstract: "" }, n) ? 3 : 1;
           for (const t of toks) {
             if (tl.includes(t)) relevance += 2; else if (al.includes(t)) relevance += 0.5;
           }
