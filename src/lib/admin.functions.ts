@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireActiveUser } from "@/lib/active-user";
 import { getLovableApiKey } from "@/lib/lovable-api-key";
 import { csvCell } from "@/lib/csv";
 
@@ -90,7 +90,7 @@ async function audit(
 // ============ Documents ============
 
 export const listDocuments = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const { data, error } = await context.supabase
@@ -102,7 +102,7 @@ export const listDocuments = createServerFn({ method: "GET" })
   });
 
 export const createDocument = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -137,7 +137,7 @@ export const createDocument = createServerFn({ method: "POST" })
   });
 
 export const deleteDocument = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdmin(context);
@@ -163,7 +163,7 @@ export const deleteDocument = createServerFn({ method: "POST" })
   });
 
 export const replaceDocumentVersion = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -264,7 +264,7 @@ function packEmbedding(vec: number[]): string {
 }
 
 export const reindexDocument = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdmin(context);
@@ -391,7 +391,7 @@ export const reindexDocument = createServerFn({ method: "POST" })
 // ============ Users & Permissions ============
 
 export const listUsers = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const { data: authUsers, error: usersErr } = await adminRpc(context.supabase, "admin_list_users");
@@ -427,7 +427,7 @@ export const listUsers = createServerFn({ method: "GET" })
   });
 
 export const setUserRole = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -460,7 +460,7 @@ export const setUserRole = createServerFn({ method: "POST" })
   });
 
 export const setUserPermissions = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -499,7 +499,7 @@ export const setUserPermissions = createServerFn({ method: "POST" })
   });
 
 export const setUserStatus = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -511,11 +511,16 @@ export const setUserStatus = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireAdmin(context);
     if (data.user_id === context.userId) throw new Error("You cannot change your own account status");
-    const { error } = await context.supabase
+    const { data: changed, error } = await context.supabase
       .from("profiles")
       .update({ status: data.status })
-      .eq("id", data.user_id);
+      .eq("id", data.user_id)
+      .select("id");
     if (error) throw new Error(error.message);
+    // The database hides rows it does not let us change instead of raising an error.
+    if (!changed?.length) {
+      throw new Error("The account status was not changed: the database did not allow it");
+    }
     await audit(context, {
       action: "user_status_changed",
       target_user_id: data.user_id,
@@ -525,7 +530,7 @@ export const setUserStatus = createServerFn({ method: "POST" })
   });
 
 export const deleteUser = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ user_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdmin(context);
@@ -540,7 +545,7 @@ export const deleteUser = createServerFn({ method: "POST" })
 // ============ Logs & Analytics ============
 
 export const listIndexingLogs = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const { data, error } = await context.supabase
@@ -553,7 +558,7 @@ export const listIndexingLogs = createServerFn({ method: "GET" })
   });
 
 export const listSearchAnalytics = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const { data, error } = await context.supabase
@@ -578,7 +583,7 @@ export const listSearchAnalytics = createServerFn({ method: "GET" })
   });
 
 export const exportUsageReport = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const { data: analytics } = await context.supabase
@@ -601,7 +606,7 @@ export const exportUsageReport = createServerFn({ method: "GET" })
   });
 
 export const isAdmin = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     const { data } = await context.supabase
       .from("user_roles")
@@ -615,7 +620,7 @@ export const isAdmin = createServerFn({ method: "GET" })
 // ============ Registered users & user analytics ============
 
 export const listRegisteredUsers = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const [{ data: profiles }, { data: authUsers }, { data: favs }, { data: roles }] =
@@ -661,7 +666,7 @@ export const listRegisteredUsers = createServerFn({ method: "GET" })
   });
 
 export const userAnalytics = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const now = Date.now();
@@ -745,7 +750,7 @@ export const userAnalytics = createServerFn({ method: "GET" })
   });
 
 export const exportRegisteredUsers = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const { data: profiles } = await context.supabase

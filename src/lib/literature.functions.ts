@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireActiveUser } from "@/lib/active-user";
 import { complaintPhrases, complaintTokens, coreTokens } from "@/lib/complaint-phrases";
 import { dedupeEvidenceRaw, evidenceTier, isStudied, qualifiesEvidence, searchTerms } from "@/lib/literature-relevance";
 
@@ -206,7 +206,7 @@ async function crossref(phrases: string[], ing: string[], from: number, toDate: 
 // Merge sources: one record per DOI/PMID/title, keeping the richest copy.
 export const searchLiterature = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => Input.parse(d))
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ data, context }): Promise<LitResult> => {
     const { permissionDenied, clientKey, enforceRateLimit } = await import("@/lib/ai-guard.server");
     if (await permissionDenied(context, "can_search")) {

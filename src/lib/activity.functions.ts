@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireActiveUser } from "@/lib/active-user";
 import {
   roleFor,
   countBy,
@@ -44,7 +44,7 @@ async function requireViewer(context: { supabase: any; userId: string }) {
 /* ---------------- Recording (never blocks or breaks the clinical flow) ---------------- */
 
 export const recordActivity = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => EventInput.parse(d))
   .handler(async ({ data, context }) => {
     try {
@@ -76,7 +76,7 @@ export const recordActivity = createServerFn({ method: "POST" })
 /* ---------------- My Activity (own data only, enforced by RLS) ---------------- */
 
 export const listMyActivity = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase
       .from("activity_events")
@@ -95,7 +95,7 @@ export const listMyActivity = createServerFn({ method: "GET" })
 
 
 export const deleteMyActivity = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     // Security/auth records are immutable and excluded by RLS as well.
@@ -113,7 +113,7 @@ export const deleteMyActivity = createServerFn({ method: "POST" })
 /* ---------------- Admin: aggregated analytics ---------------- */
 
 export const activityDashboard = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ days: z.number().int().min(1).max(365).default(30) }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     await requireViewer(context);
@@ -194,7 +194,7 @@ export const activityDashboard = createServerFn({ method: "GET" })
   });
 
 export const listAuditLog = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => AuditFilter.parse(d ?? {}))
   .handler(async ({ data, context }) => {
     await requireViewer(context);
@@ -218,7 +218,7 @@ export const listAuditLog = createServerFn({ method: "POST" })
   });
 
 export const userActivityProfile = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ user_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireViewer(context);
@@ -258,7 +258,7 @@ export const userActivityProfile = createServerFn({ method: "POST" })
 /* ---------------- Admin: retention ---------------- */
 
 export const getRetention = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context);
     const { data } = await context.supabase
@@ -270,7 +270,7 @@ export const getRetention = createServerFn({ method: "GET" })
   });
 
 export const setRetention = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z.object({ days: z.number().int().refine((v) => (RETENTION_OPTIONS as readonly number[]).includes(v)) }).parse(d),
   )
@@ -288,7 +288,7 @@ export const setRetention = createServerFn({ method: "POST" })
 
 /** Applies the retention policy. Security/auth records are never removed. */
 export const purgeActivity = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireAdmin(context);
     const { data: setting } = await context.supabase

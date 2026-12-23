@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { OtpSignIn } from "@/components/otp-sign-in";
 import { useAuth } from "@/lib/auth-context";
 import { safeNext, maskEmail } from "@/lib/auth-utils";
-import { consumeLocalCleared } from "@/lib/sign-out";
+import { ACCOUNT_BLOCKED_MESSAGE } from "@/lib/account-status";
+import { consumeLocalCleared, consumeSuspended } from "@/lib/sign-out";
 import { Loader2, LogOut, User } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
@@ -30,6 +31,7 @@ function AuthPage() {
   const checking = status === "loading";
   const [expired, setExpired] = useState(false);
   const [localCleared, setLocalCleared] = useState(false);
+  const [suspended, setSuspended] = useState(false);
   const [hasStoredSession, setHasStoredSession] = useState(false);
 
   // Returning users keep their session: if they are still signed in and were
@@ -48,6 +50,7 @@ function AuthPage() {
   useEffect(() => {
     if (status !== "unauthenticated") return;
     setLocalCleared(consumeLocalCleared());
+    if (consumeSuspended()) setSuspended(true);
   }, [status]);
 
   // A stored session token on this device means the visitor has signed in
@@ -182,6 +185,14 @@ function AuthPage() {
         )}
 
 
+        {suspended && (
+          <p
+            role="alert"
+            className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {ACCOUNT_BLOCKED_MESSAGE}
+          </p>
+        )}
         {localCleared && (
           <p className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
             Your local session was cleared. Please reload if the app still appears signed in.

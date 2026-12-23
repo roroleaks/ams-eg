@@ -1,10 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireActiveUser } from "@/lib/active-user";
 import { LogInput } from "@/lib/analytics.schemas";
 
 /** Logs a search for the signed-in user. */
 export const logSearch = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => LogInput.parse(d))
   .handler(async ({ data, context }) => {
     try {

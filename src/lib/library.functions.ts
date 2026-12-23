@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireActiveUser } from "@/lib/active-user";
 import { z } from "zod";
 
 const PassageSchema = z.object({
@@ -69,7 +69,7 @@ async function assertLock(db: Admin, token: string) {
 
 /** Single-flight lock so two admins cannot build the library at the same time. */
 export const acquireLibraryLock = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ force: z.boolean().optional() }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     const db = await adminContext(context);
@@ -90,7 +90,7 @@ export const acquireLibraryLock = createServerFn({ method: "POST" })
   });
 
 export const releaseLibraryLock = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ token: z.string() }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await adminContext(context);
@@ -103,7 +103,7 @@ export const releaseLibraryLock = createServerFn({ method: "POST" })
 
 /** Which complaints already have a stored entry. */
 export const libraryStatus = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     await requireViewer(context); const db = context.supabase;
     const { data } = await db
@@ -126,7 +126,7 @@ export const libraryStatus = createServerFn({ method: "POST" })
 
 /** Builds and stores ONE complaint entry (bounded work per call). */
 export const buildLibraryEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -203,7 +203,7 @@ export const buildLibraryEntry = createServerFn({ method: "POST" })
   });
 
 export const clearLibrary = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     const db = await adminContext(context);
     await db.from("complaint_library").delete().neq("complaint", "");

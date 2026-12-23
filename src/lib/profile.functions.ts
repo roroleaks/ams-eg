@@ -1,13 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireActiveUser } from "@/lib/active-user";
 import { bumpCounter } from "@/lib/profile.server";
 import { isMissingRelationError } from "@/lib/db-errors";
 import { HistoryInput, FavInput } from "@/lib/profile.schemas";
 
 /** Creates the profile on first sign-in and refreshes sign-in timestamps afterwards. */
 export const touchProfile = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     const claims = context.claims as Record<string, any>;
     const meta = (claims.user_metadata ?? {}) as Record<string, any>;
@@ -56,7 +56,7 @@ export const touchProfile = createServerFn({ method: "POST" })
   });
 
 export const getMyProfile = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     const { data } = await context.supabase
       .from("profiles")
@@ -67,7 +67,7 @@ export const getMyProfile = createServerFn({ method: "GET" })
   });
 
 export const saveSearchHistory = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => HistoryInput.parse(d))
   .handler(async ({ data, context }) => {
     const { data: row, error } = await context.supabase
@@ -87,7 +87,7 @@ export const saveSearchHistory = createServerFn({ method: "POST" })
   });
 
 export const attachReportToHistory = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z.object({ id: z.string().uuid(), report_markdown: z.string().max(60000) }).parse(d),
   )
@@ -102,7 +102,7 @@ export const attachReportToHistory = createServerFn({ method: "POST" })
   });
 
 export const listSearchHistory = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase
       .from("search_history")
@@ -115,7 +115,7 @@ export const listSearchHistory = createServerFn({ method: "GET" })
   });
 
 export const deleteSearchHistory = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     let q = context.supabase.from("search_history").delete().eq("user_id", context.userId);
@@ -126,7 +126,7 @@ export const deleteSearchHistory = createServerFn({ method: "POST" })
   });
 
 export const toggleFavorite = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => FavInput.parse(d))
   .handler(async ({ data, context }) => {
     const { data: existing } = await context.supabase
@@ -152,7 +152,7 @@ export const toggleFavorite = createServerFn({ method: "POST" })
   });
 
 export const listFavorites = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase
       .from("favorites")
