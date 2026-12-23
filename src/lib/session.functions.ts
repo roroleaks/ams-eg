@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireActiveUser } from "@/lib/active-user";
 import { isMissingRelationError } from "@/lib/db-errors";
 import {
   StartSessionInput,
@@ -10,7 +10,7 @@ import {
 
 /** Creates the user's session record (idempotent per user + session key). */
 export const startUserSession = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => StartSessionInput.parse(d))
   .handler(async ({ data, context }) => {
     const now = new Date().toISOString();
@@ -51,7 +51,7 @@ export const startUserSession = createServerFn({ method: "POST" })
 
 /** Heartbeat: only updates while the tab is active/visible (checked client-side). */
 export const recordSessionHeartbeat = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => HeartbeatInput.parse(d))
   .handler(async ({ data, context }) => {
     const now = new Date().toISOString();
@@ -70,7 +70,7 @@ export const recordSessionHeartbeat = createServerFn({ method: "POST" })
 
 /** Ends the session and computes duration server-side from trusted timestamps. */
 export const endUserSession = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) => EndSessionInput.parse(d))
   .handler(async ({ data, context }) => {
     const now = new Date().toISOString();
@@ -121,7 +121,7 @@ async function requireViewer(context: { supabase: any; userId: string }) {
 const INACTIVE_AFTER_MS = 30 * 60 * 1000;
 
 export const sessionOverview = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .inputValidator((d: unknown) =>
     z.object({ days: z.number().int().min(1).max(365).default(30) }).parse(d ?? {}),
   )

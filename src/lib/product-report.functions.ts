@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireActiveUser } from "@/lib/active-user";
 
 const ProductSchema = z.object({
   name: z.string(),
@@ -37,7 +37,7 @@ const Input = z.object({
 
 export const summarizeProductReport = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => Input.parse(d))
-  .middleware([requireSupabaseAuth])
+  .middleware([requireActiveUser])
   .handler(async ({ data, context }) => {
     const { permissionDenied, clientKey, enforceRateLimit } = await import("@/lib/ai-guard.server");
     if (await permissionDenied(context, "can_summarize")) {

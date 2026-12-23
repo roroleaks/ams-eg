@@ -2,7 +2,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
-import { AUTH_RESTORE_TIMEOUT_MS, raceWithTimeout } from "@/lib/sign-out";
+import { AUTH_RESTORE_TIMEOUT_MS, markSuspended, raceWithTimeout } from "@/lib/sign-out";
 
 type SessionOutcome = Awaited<ReturnType<typeof supabase.auth.getSession>>;
 type UserOutcome = Awaited<ReturnType<typeof supabase.auth.getUser>>;
@@ -17,6 +17,9 @@ function AuthLoading() {
     </div>
   );
 }
+
+/** How often an open page re-checks that the account is still active. */
+const STATUS_CHECK_MS = 5 * 60_000;
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -60,15 +63,15 @@ function ProtectedLayout() {
 
   useEffect(() => {
     let mounted = true;
-    (async () => {
+    const check = async () => {
       const { data: profile, error } = await supabase
         .from("profiles")
         .select("status")
         .eq("id", user.id)
         .maybeSingle();
       if (!mounted) return;
-      // A failed read (e.g. profiles.status does not exist because the schema
-      // migration is still pending) must not nuke a valid session.
+      // A failed read must not sign the user out; the server and the database
+      // enforce suspension themselves.
       if (error) {
         setReady(true);
         return;
@@ -76,13 +79,17 @@ function ProtectedLayout() {
       // Only an explicit suspension/deletion blocks access; a missing benign
       // profile row is not a reason to log the user out.
       if (profile && (profile.status === "suspended" || profile.status === "deleted")) {
+        markSuspended();
         void signOut();
         return;
       }
       setReady(true);
-    })();
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), STATUS_CHECK_MS);
     return () => {
       mounted = false;
+      window.clearInterval(timer);
     };
   }, [user.id, signOut]);
 

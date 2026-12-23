@@ -8,6 +8,13 @@
       "when": 1790353717924,
       "tag": "0000_co_admin_viewer_role",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798070400000,
+      "tag": "0001_enforce_suspension",
+      "breakpoints": true
     }
   ]
 }

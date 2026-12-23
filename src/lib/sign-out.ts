@@ -113,10 +113,29 @@ export function markLocalCleared(): void {
 }
 
 export function consumeLocalCleared(): boolean {
+  return consumeFlag(LOCAL_CLEAR_FLAG);
+}
+
+/** One-shot flag so /auth can explain why a suspended user was signed out. */
+const SUSPENDED_FLAG = "ams_signout_suspended";
+
+export function markSuspended(): void {
+  try {
+    window.sessionStorage.setItem(SUSPENDED_FLAG, "1");
+  } catch {
+    /* ignore */
+  }
+}
+
+export function consumeSuspended(): boolean {
+  return consumeFlag(SUSPENDED_FLAG);
+}
+
+function consumeFlag(flag: string): boolean {
   if (typeof window === "undefined") return false;
   try {
-    const hit = window.sessionStorage.getItem(LOCAL_CLEAR_FLAG) === "1";
-    window.sessionStorage.removeItem(LOCAL_CLEAR_FLAG);
+    const hit = window.sessionStorage.getItem(flag) === "1";
+    window.sessionStorage.removeItem(flag);
     return hit;
   } catch {
     return false;

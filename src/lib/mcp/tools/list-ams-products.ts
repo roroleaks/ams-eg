@@ -1,4 +1,5 @@
 import { defineTool } from "@lovable.dev/mcp-js";
+import { activeOnly } from "../active-only";
 
 const PRODUCTS = [
   "WFS Plus",
@@ -22,8 +23,8 @@ export default defineTool({
     "List the America Medic & Science (AMS) products covered by this knowledge base. Use before search_ams_guidelines when you need the exact product name to filter by.",
   inputSchema: {},
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: () => ({
+  handler: activeOnly(() => ({
     content: [{ type: "text", text: PRODUCTS.map((p) => `- ${p}`).join("\n") }],
     structuredContent: { products: PRODUCTS },
-  }),
+  })),
 });

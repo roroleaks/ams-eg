@@ -1,4 +1,5 @@
 import { defineTool } from "@lovable.dev/mcp-js";
+import { activeOnly } from "../active-only";
 import { z } from "zod";
 import chunksData from "@/data/chunks.json";
 
@@ -13,8 +14,34 @@ type Chunk = {
 const chunks = chunksData as Chunk[];
 
 const STOP = new Set([
-  "the","a","an","and","or","of","to","in","for","on","with","by","is","are","be",
-  "as","at","from","that","this","it","its","was","were","has","have","had","but",
+  "the",
+  "a",
+  "an",
+  "and",
+  "or",
+  "of",
+  "to",
+  "in",
+  "for",
+  "on",
+  "with",
+  "by",
+  "is",
+  "are",
+  "be",
+  "as",
+  "at",
+  "from",
+  "that",
+  "this",
+  "it",
+  "its",
+  "was",
+  "were",
+  "has",
+  "have",
+  "had",
+  "but",
 ]);
 
 function tokenize(s: string): string[] {
@@ -58,7 +85,13 @@ export default defineTool({
   description:
     "Full-text search over America Medic & Science (AMS) product monographs and clinical guidelines. Returns ranked passages with product, section, page, and source document. Use to answer clinician questions grounded in AMS product literature.",
   inputSchema: {
-    query: z.string().min(1).max(500).describe("Clinical question or keywords, e.g. 'PCOS inositol dose' or 'endometriosis MetrioMed'."),
+    query: z
+      .string()
+      .min(1)
+      .max(500)
+      .describe(
+        "Clinical question or keywords, e.g. 'PCOS inositol dose' or 'endometriosis MetrioMed'.",
+      ),
     product: z
       .string()
       .optional()
@@ -66,44 +99,46 @@ export default defineTool({
     limit: z.number().int().min(1).max(20).default(8).optional(),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: ({ query, product, limit }) => {
-    const qTokens = tokenize(query);
-    if (!qTokens.length) {
-      return { content: [{ type: "text", text: "Empty query." }], isError: true };
-    }
-    const cap = limit ?? 8;
-    const scored: { i: number; s: number }[] = [];
-    for (let i = 0; i < N; i++) {
-      if (product && chunks[i].product !== product) continue;
-      const s = score(qTokens, i);
-      if (s > 0) scored.push({ i, s });
-    }
-    scored.sort((a, b) => b.s - a.s);
-    const top = scored.slice(0, cap).map(({ i, s }) => {
-      const c = chunks[i];
+  handler: activeOnly(
+    ({ query, product, limit }: { query: string; product?: string; limit?: number }) => {
+      const qTokens = tokenize(query);
+      if (!qTokens.length) {
+        return { content: [{ type: "text", text: "Empty query." }], isError: true };
+      }
+      const cap = limit ?? 8;
+      const scored: { i: number; s: number }[] = [];
+      for (let i = 0; i < N; i++) {
+        if (product && chunks[i].product !== product) continue;
+        const s = score(qTokens, i);
+        if (s > 0) scored.push({ i, s });
+      }
+      scored.sort((a, b) => b.s - a.s);
+      const top = scored.slice(0, cap).map(({ i, s }) => {
+        const c = chunks[i];
+        return {
+          product: c.product,
+          section: c.section,
+          page: c.page,
+          source: c.sourceName ?? null,
+          score: Math.round(s * 100) / 100,
+          text: c.text.slice(0, 800),
+        };
+      });
+      const summary =
+        top.length === 0
+          ? `No AMS passages matched "${query}".`
+          : top
+              .map(
+                (r, k) =>
+                  `${k + 1}. ${[r.product, r.section, r.page ? `p. ${r.page}` : null, r.source]
+                    .filter(Boolean)
+                    .join(" · ")}\n${r.text}`,
+              )
+              .join("\n\n");
       return {
-        product: c.product,
-        section: c.section,
-        page: c.page,
-        source: c.sourceName ?? null,
-        score: Math.round(s * 100) / 100,
-        text: c.text.slice(0, 800),
+        content: [{ type: "text", text: summary }],
+        structuredContent: { query, product: product ?? null, results: top },
       };
-    });
-    const summary =
-      top.length === 0
-        ? `No AMS passages matched "${query}".`
-        : top
-            .map(
-              (r, k) =>
-                `${k + 1}. ${[r.product, r.section, r.page ? `p. ${r.page}` : null, r.source]
-                  .filter(Boolean)
-                  .join(" · ")}\n${r.text}`,
-            )
-            .join("\n\n");
-    return {
-      content: [{ type: "text", text: summary }],
-      structuredContent: { query, product: product ?? null, results: top },
-    };
-  },
+    },
+  ),
 });
