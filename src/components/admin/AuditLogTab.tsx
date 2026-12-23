@@ -143,7 +143,7 @@ export function AuditLogTab() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ANY}>All roles</SelectItem>
-            {["guest", "registered", "medical_editor", "owner", "admin"].map((r) => (
+            {["guest", "registered", "user", "medical_editor", "owner", "co_admin", "admin"].map((r) => (
               <SelectItem key={r} value={r}>
                 {r}
               </SelectItem>

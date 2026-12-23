@@ -207,7 +207,7 @@ function MyActivity() {
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {new Date(h.created_at).toLocaleString()} · {h.result_count} product
                       {h.result_count === 1 ? "" : "s"} ·{" "}
-                      {h.products?.length ? `${h.products.length} viewed` : "0 viewed"} ·{" "}
+                      {h.products?.length ? `${h.products.length} matched` : "0 matched"} ·{" "}
                       {h.report_markdown ? "report generated" : "no report"}
                     </p>
                   </div>

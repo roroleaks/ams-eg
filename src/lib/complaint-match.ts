@@ -1,6 +1,6 @@
 import { COMPLAINT_INDEX, PRODUCT_DB, complaintsFor } from "@/data/complaints";
 import meta from "@/data/complaint-embeddings-meta.json";
-import { hybridSearch, type SearchResult } from "@/lib/search";
+import { embeddingsReady, hybridSearch, type SearchResult } from "@/lib/search";
 
 const DIMS = meta.dims;
 
@@ -35,6 +35,11 @@ export function loadComplaintEmbeddings(): Promise<Float32Array> {
     .then((buf) => {
       cEmb = new Float32Array(buf);
       return cEmb;
+    })
+    .catch((err) => {
+      // Never cache a failure: a later call must be able to retry.
+      cLoad = null;
+      throw err;
     });
   return cLoad;
 }
@@ -79,6 +84,18 @@ const EXCLUSIONS: { test: RegExp; products: string[] }[] = [
 /** In-memory cache of complaint → matches for the session. */
 const cache = new Map<string, ProductMatch[]>();
 
+/** Stable id per query vector, so results are never reused for a different vector. */
+const vectorIds = new WeakMap<Float32Array, number>();
+let nextVectorId = 1;
+function vectorId(v: Float32Array): number {
+  let id = vectorIds.get(v);
+  if (!id) {
+    id = nextVectorId++;
+    vectorIds.set(v, id);
+  }
+  return id;
+}
+
 
 export function matchProducts(
   query: string,
@@ -87,7 +104,10 @@ export function matchProducts(
 ): ProductMatch[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const key = `${q}|${qVec ? "v" : "k"}|${opts.withEvidence !== false ? "e" : "n"}`;
+  // The key covers everything the result depends on: the exact vector, and which
+  // embedding matrices had finished loading when it was computed.
+  const vecKey = qVec ? `v${vectorId(qVec)}${cEmb ? "c" : ""}${embeddingsReady() ? "p" : ""}` : "k";
+  const key = `${q}|${vecKey}|${opts.withEvidence !== false ? "e" : "n"}`;
   const hit = cache.get(key);
   if (hit) return hit;
 

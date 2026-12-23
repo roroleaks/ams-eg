@@ -184,7 +184,8 @@ export function OtpSignIn({ next = "/" }: { next?: string }) {
         }
         return;
       }
-      window.location.href = safeNext(next || "/");
+      // The callback page records the sign-in and refreshes the profile, then redirects.
+      window.location.href = `/auth/callback?next=${encodeURIComponent(safeNext(next || "/"))}`;
     } catch (err) {
       setError(friendlyAuthError(err));
     } finally {

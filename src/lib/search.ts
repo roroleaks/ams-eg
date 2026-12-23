@@ -119,8 +119,18 @@ export function loadEmbeddings(): Promise<Float32Array> {
     .then((buf) => {
       embeddings = new Float32Array(buf);
       return embeddings;
+    })
+    .catch((err) => {
+      // Never cache a failure: a later call must be able to retry.
+      loadPromise = null;
+      throw err;
     });
   return loadPromise;
+}
+
+/** True once the passage matrix is loaded and semantic scoring is available. */
+export function embeddingsReady(): boolean {
+  return embeddings !== null;
 }
 
 function cosineAgainst(qVec: Float32Array, emb: Float32Array): Float32Array {
@@ -167,7 +177,9 @@ export function hybridSearch(
     const kw = maxBM > 0 ? bm[i].score / maxBM : 0;
     const rawSem = sem ? sem[i] : 0;
     // rescale semantic (typical range ~0.1..0.7); normalize by max
-    const smNorm = sem && maxSem > 0 ? Math.max(0, (rawSem - 0.15) / (maxSem - 0.15 + 1e-6)) : 0;
+    // Below the 0.15 floor nothing is related; dividing by a negative range would
+    // rank the least similar passages first.
+    const smNorm = sem && maxSem > 0.15 ? Math.max(0, (rawSem - 0.15) / (maxSem - 0.15 + 1e-6)) : 0;
 
     // Weighted combination. Semantic contributes even without keyword match.
     let score = 0.55 * kw + 0.45 * smNorm;

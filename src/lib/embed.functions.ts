@@ -8,17 +8,14 @@ const Input = z.object({ query: z.string().min(1).max(500) });
 export const embedQuery = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => Input.parse(d))
   .middleware([requireSupabaseAuth])
-  .handler(async ({ data }) => {
-    const { getOptionalCaller, permissionDenied, clientKey, enforceRateLimit } = await import(
-      "@/lib/ai-guard.server"
-    );
-    const caller = await getOptionalCaller();
-    if (await permissionDenied(caller, "can_search")) {
+  .handler(async ({ data, context }) => {
+    const { permissionDenied, clientKey, enforceRateLimit } = await import("@/lib/ai-guard.server");
+    if (await permissionDenied(context, "can_search")) {
       throw new Error("Search permission is disabled for your account");
     }
-    enforceRateLimit(clientKey("embed", caller.userId), caller.userId ? 240 : 90, 5 * 60_000);
+    enforceRateLimit(clientKey("embed", context.userId), 240, 5 * 60_000);
 
-    const key = process.env.LOVABLE_API_KEY;
+    const key = getLovableApiKey();
     // AI embeddings only exist in the deployed (published) runtime. Lovable's
     // preview has no key, so degrade to keyword search instead of hard-failing.
     if (!key) return { vec: null as unknown as number[] };

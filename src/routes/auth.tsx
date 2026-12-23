@@ -26,7 +26,7 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const { next } = Route.useSearch();
   const dest = safeNext(next || "/");
-  const { status, user, signingOut, restoreFailed, retryRestore, signOut } = useAuth();
+  const { status, user, signInCount, signingOut, restoreFailed, retryRestore, signOut } = useAuth();
   const checking = status === "loading";
   const [expired, setExpired] = useState(false);
   const [localCleared, setLocalCleared] = useState(false);
@@ -37,8 +37,11 @@ function AuthPage() {
   useEffect(() => {
     if (status !== "authenticated" || signingOut) return;
     if (!next) return;
-    window.location.replace(dest);
-  }, [status, signingOut, next, dest]);
+    // A sign-in made on this page finishes on the callback page, which records it.
+    window.location.replace(
+      signInCount > 0 ? `/auth/callback?next=${encodeURIComponent(dest)}` : dest,
+    );
+  }, [status, signInCount, signingOut, next, dest]);
 
   // A one-shot notice when a sign-out could only clear the device locally (the
   // provider was unreachable). It never claims the server session was ended.

@@ -43,22 +43,22 @@ function detectDeviceType(): string | null {
   return "desktop";
 }
 
-function detectBrowser(): string | null {
-  const ua = navigator.userAgent;
-  if (/Edg\//.test(ua)) return "Edge";
-  if (/Firefox\//.test(ua)) return "Firefox";
-  if (/Chrome\//.test(ua)) return "Chrome";
-  if (/Safari\//.test(ua)) return "Safari";
+// Order matters: Opera and Edge also say "Chrome", and Chrome also says "Safari".
+export function detectBrowser(ua = navigator.userAgent): string | null {
   if (/OPR\//.test(ua)) return "Opera";
+  if (/Edg(?:A|iOS)?\//.test(ua)) return "Edge";
+  if (/(?:Firefox|FxiOS)\//.test(ua)) return "Firefox";
+  if (/(?:Chrome|CriOS)\//.test(ua)) return "Chrome";
+  if (/Safari\//.test(ua)) return "Safari";
   return null;
 }
 
-function detectOS(): string | null {
-  const ua = navigator.userAgent;
+// iPhones and iPads say "like Mac OS X", so iOS is tested before macOS.
+export function detectOS(ua = navigator.userAgent): string | null {
   if (/Windows/.test(ua)) return "Windows";
+  if (/iPhone|iPad|iPod/.test(ua)) return "iOS";
   if (/Mac OS X/.test(ua)) return "macOS";
   if (/Android/.test(ua)) return "Android";
-  if (/iPhone|iPad|iPod/.test(ua)) return "iOS";
   if (/Linux/.test(ua)) return "Linux";
   return null;
 }
@@ -83,7 +83,8 @@ export function useSessionTracker(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
 
-    const key = newKey();
+    // Several pages mount this hook; moving between them continues one session.
+    const key = sessionKey() || newKey();
     setSessionKey(key);
     startedRef.current = { key, at: Date.now() };
 
@@ -113,6 +114,8 @@ export function useSessionTracker(enabled: boolean) {
     document.addEventListener("visibilitychange", onVisible);
 
     const onPageHide = () => {
+      // The session is over: a reload must start a new one, not reuse an ended key.
+      clearSessionKey();
       fireAndForget(endUserSession({ data: { session_key: key } }), ACTIVITY_TIMEOUT_MS);
     };
     window.addEventListener("pagehide", onPageHide);

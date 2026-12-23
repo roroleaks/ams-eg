@@ -7,7 +7,7 @@ including the email, since automated tests mock the auth provider.
 ## Prerequisites
 
 - The environment must point at the real Supabase project
-  (`mipbeciycmefyjiverid` — same as production) so the magic link resolves.
+  (`aqftmrimhjhdnunfrdhi` — same as production) so the magic link resolves.
 - A throwaway Gmail address you can read (e.g. `youraccount+amscheck1@gmail.com`).
   Using a `+tag` of an account you already own avoids creating a new identity.
 

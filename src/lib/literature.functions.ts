@@ -207,7 +207,11 @@ async function crossref(phrases: string[], ing: string[], from: number, toDate: 
 export const searchLiterature = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => Input.parse(d))
   .middleware([requireSupabaseAuth])
-  .handler(async ({ data }): Promise<LitResult> => {
+  .handler(async ({ data, context }): Promise<LitResult> => {
+    const { permissionDenied, clientKey, enforceRateLimit } = await import("@/lib/ai-guard.server");
+    if (await permissionDenied(context, "can_search")) {
+      throw new Error("Search permission is disabled for your account");
+    }
     const yearsBack = data.yearsBack ?? 5;
     const limit = data.limit ?? 12;
     const now = new Date();
@@ -220,6 +224,8 @@ export const searchLiterature = createServerFn({ method: "POST" })
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
     const pending = inflight.get(cacheKey);
     if (pending) return pending;
+    // Only uncached searches reach the public databases, which throttle us as a whole.
+    enforceRateLimit(clientKey("literature", context.userId), 120, 5 * 60_000);
 
     const run = (async (): Promise<LitResult> => {
       try {
@@ -231,7 +237,12 @@ export const searchLiterature = createServerFn({ method: "POST" })
         const toks = complaintTokens(data.query);
         const phrases = complaintPhrases(data.query);
         const core = coreTokens(toks);
-        const complaintClause = `(${phrases.map((p) => `TITLE_ABS:"${p}"`).join(" OR ")} OR (${core.map((t) => `TITLE_ABS:${t}`).join(" AND ")}))`;
+        // Non-Latin or very short queries can leave no usable terms: an empty
+        // clause would be a malformed query to every provider.
+        if (!phrases.length && !core.length) return { items: [], total: 0, error: null };
+        const anyOf = (phrase: (p: string) => string, word: (t: string) => string) =>
+          `(${[...phrases.map(phrase), ...(core.length ? [`(${core.map(word).join(" AND ")})`] : [])].join(" OR ")})`;
+        const complaintClause = anyOf((p) => `TITLE_ABS:"${p}"`, (t) => `TITLE_ABS:${t}`);
         const ingClause = ingTerms.length
           ? `(${ingTerms.map((t) => `TITLE_ABS:"${t}"`).join(" OR ")})`
           : null;
@@ -244,7 +255,7 @@ export const searchLiterature = createServerFn({ method: "POST" })
         ].filter(Boolean).join(" AND ") + ' NOT PUB_TYPE:"Preprint" NOT SRC:PPR';
         // Same logic translated to PubMed E-utilities syntax.
         const buildPubmed = (from: number) => [
-          `(${phrases.map((p) => `"${p}"[Title/Abstract]`).join(" OR ")} OR (${core.map((t) => `${t}[Title/Abstract]`).join(" AND ")}))`,
+          anyOf((p) => `"${p}"[Title/Abstract]`, (t) => `${t}[Title/Abstract]`),
           ingTerms.length ? `(${ingTerms.map((t) => `"${t}"[Title/Abstract]`).join(" OR ")})` : null,
           `english[Language]`,
           `("${from}/01/01"[Date - Publication] : "${toDate.replace(/-/g, "/")}"[Date - Publication])`,

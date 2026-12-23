@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getLovableApiKey } from "@/lib/lovable-api-key";
+import { csvCell } from "@/lib/csv";
 
 // ============ Helpers ============
 
@@ -74,12 +75,13 @@ async function audit(
   },
 ) {
   try {
-    await context.supabase.from("admin_audit_logs").insert({
+    const { error } = await context.supabase.from("admin_audit_logs").insert({
       admin_id: context.userId,
       action,
       target_user_id,
       details: details as never,
     });
+    if (error) console.error("admin audit write failed", action, error.message);
   } catch {
     /* auditing must never block the admin action itself */
   }
@@ -150,7 +152,8 @@ export const deleteDocument = createServerFn({ method: "POST" })
     const { error } = await context.supabase.from("documents").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     await log(context.supabase, {
-      document_id: data.id,
+      // The row is gone, so referencing it would violate the foreign key.
+      document_id: null,
       action: "delete",
       status: "success",
       message: `Deleted ${doc?.filename ?? "document"}`,
@@ -305,25 +308,43 @@ export const reindexDocument = createServerFn({ method: "POST" })
       });
       if (allChunks.length === 0) throw new Error("No text extracted from PDF");
 
-      // 4. Clear old chunks
-      await context.supabase.from("document_chunks").delete().eq("document_id", doc.id);
-
-      // 5. Embed in batches of 64
+      // 4. Embed everything first, in batches of 64, so an AI failure leaves the
+      // existing index untouched.
       const BATCH = 64;
+      const rows: {
+        document_id: string;
+        page: number;
+        chunk_index: number;
+        content: string;
+        embedding: string;
+      }[] = [];
       for (let i = 0; i < allChunks.length; i += BATCH) {
         const slice = allChunks.slice(i, i + BATCH);
         const vecs = await embedBatch(
           slice.map((c) => c.content),
           apiKey,
         );
-        const rows = slice.map((c, j) => ({
-          document_id: doc.id,
-          page: c.page,
-          chunk_index: i + j,
-          content: c.content,
-          embedding: packEmbedding(vecs[j]),
-        }));
-        const { error: insErr } = await context.supabase.from("document_chunks").insert(rows);
+        slice.forEach((c, j) =>
+          rows.push({
+            document_id: doc.id,
+            page: c.page,
+            chunk_index: i + j,
+            content: c.content,
+            embedding: packEmbedding(vecs[j]),
+          }),
+        );
+      }
+
+      // 5. Replace the old chunks
+      const { error: delErr } = await context.supabase
+        .from("document_chunks")
+        .delete()
+        .eq("document_id", doc.id);
+      if (delErr) throw new Error(`Clear chunks: ${delErr.message}`);
+      for (let i = 0; i < rows.length; i += BATCH) {
+        const { error: insErr } = await context.supabase
+          .from("document_chunks")
+          .insert(rows.slice(i, i + BATCH));
         if (insErr) throw new Error(`Insert chunks: ${insErr.message}`);
       }
 
@@ -418,17 +439,18 @@ export const setUserRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireAdmin(context);
-    if (data.grant) {
-      await context.supabase
-        .from("user_roles")
-        .upsert({ user_id: data.user_id, role: data.role }, { onConflict: "user_id,role" });
-    } else {
-      await context.supabase
-        .from("user_roles")
-        .delete()
-        .eq("user_id", data.user_id)
-        .eq("role", data.role);
-    }
+    if (!data.grant && data.role === "admin" && data.user_id === context.userId)
+      throw new Error("You cannot remove your own admin role");
+    const { error } = data.grant
+      ? await context.supabase
+          .from("user_roles")
+          .upsert({ user_id: data.user_id, role: data.role }, { onConflict: "user_id,role" })
+      : await context.supabase
+          .from("user_roles")
+          .delete()
+          .eq("user_id", data.user_id)
+          .eq("role", data.role);
+    if (error) throw new Error(error.message);
     await audit(context, {
       action: data.grant ? "role_granted" : "role_revoked",
       target_user_id: data.user_id,
@@ -510,7 +532,8 @@ export const deleteUser = createServerFn({ method: "POST" })
     if (data.user_id === context.userId) throw new Error("You cannot delete yourself");
     const { error } = await adminRpc(context.supabase, "admin_delete_user", { p_user_id: data.user_id });
     if (error) throw new Error(error.message);
-    await audit(context, { action: "user_deleted", target_user_id: data.user_id });
+    // target_user_id references auth.users, and that row no longer exists.
+    await audit(context, { action: "user_deleted", details: { deleted_user_id: data.user_id } });
     return { ok: true };
   });
 
@@ -567,7 +590,7 @@ export const exportUsageReport = createServerFn({ method: "GET" })
     (analytics ?? []).forEach((r: any) => {
       rows.push([
         r.created_at,
-        `"${(r.query ?? "").replace(/"/g, '""')}"`,
+        csvCell(r.query),
         String(r.result_count ?? 0),
         r.mode ?? "",
         r.user_id ?? "",
@@ -729,15 +752,14 @@ export const exportRegisteredUsers = createServerFn({ method: "GET" })
       .from("profiles")
       .select("full_name, email, created_at, last_login_at, search_count, report_count")
       .order("created_at", { ascending: false });
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = [
       ["Name", "Email", "Registration Date", "Last Login", "Searches", "Reports"].join(","),
       ...(profiles ?? []).map((r: any) =>
         [
-          esc(r.full_name),
-          esc(r.email),
-          esc(r.created_at),
-          esc(r.last_login_at),
+          csvCell(r.full_name),
+          csvCell(r.email),
+          csvCell(r.created_at),
+          csvCell(r.last_login_at),
           r.search_count ?? 0,
           r.report_count ?? 0,
         ].join(","),

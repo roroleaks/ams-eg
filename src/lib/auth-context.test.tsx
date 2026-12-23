@@ -199,6 +199,19 @@ describe("AuthProvider session persistence", () => {
     expect(text("signInCount")).toBe("1");
   });
 
+  it("does not count the SIGNED_IN that Supabase re-emits when the tab regains focus", async () => {
+    h.state.session = makeSession("jane@clinic.com");
+    render(<AuthProvider><Harness /></AuthProvider>);
+    await waitFor(() => expect(text("status")).toBe("authenticated"));
+
+    await act(async () => {
+      h.listener.cb?.("SIGNED_IN", makeSession("jane@clinic.com"));
+      h.listener.cb?.("SIGNED_IN", makeSession("jane@clinic.com"));
+    });
+    expect(text("status")).toBe("authenticated");
+    expect(text("signInCount")).toBe("0");
+  });
+
   it("explicit refreshSession restores the session without losing auth", async () => {
     h.state.session = makeSession("first@clinic.com");
     render(<AuthProvider><Harness /></AuthProvider>);
@@ -217,9 +230,43 @@ describe("AuthProvider session persistence", () => {
 
     h.state.session = makeSession("tab-b@clinic.com", "user-456");
     await act(async () => {
-      window.dispatchEvent(new StorageEvent("storage", { key: "sb-mipbeciycmefyjiverid-auth-token" }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "sb-aqftmrimhjhdnunfrdhi-auth-token" }));
     });
     await waitFor(() => expect(text("email")).toBe("tab-b@clinic.com"));
     expect(text("sessionId")).toBe("user-456");
+  });
+});
+// Event orders below were observed from the real auth client.
+describe("AuthProvider tells sign-ins from restores", () => {
+  it("does not count a page refresh, which emits SIGNED_IN before INITIAL_SESSION", async () => {
+    let resolve!: (v: unknown) => void;
+    h.auth.getSession.mockImplementationOnce(() => new Promise((res) => { resolve = res; }));
+    render(<AuthProvider><Harness /></AuthProvider>);
+    const s = makeSession();
+    await act(async () => {
+      h.listener.cb!("SIGNED_IN", s);
+      h.listener.cb!("INITIAL_SESSION", s);
+      resolve({ data: { session: s }, error: null });
+    });
+    expect(text("status")).toBe("authenticated");
+    expect(text("signInCount")).toBe("0");
+  });
+
+  it("counts a sign-in link once, which emits INITIAL_SESSION before SIGNED_IN", async () => {
+    window.history.replaceState({}, "", "/#access_token=x&refresh_token=y");
+    try {
+      let resolve!: (v: unknown) => void;
+      h.auth.getSession.mockImplementationOnce(() => new Promise((res) => { resolve = res; }));
+      render(<AuthProvider><Harness /></AuthProvider>);
+      const s = makeSession();
+      await act(async () => {
+        h.listener.cb!("INITIAL_SESSION", s);
+        resolve({ data: { session: s }, error: null });
+        h.listener.cb!("SIGNED_IN", s);
+      });
+      expect(text("signInCount")).toBe("1");
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
   });
 });

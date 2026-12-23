@@ -33,15 +33,16 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server(
   async ({ next }) => {
     
-    // Validate against the project this app is actually connected to.
+    // Validate against the project this app is actually connected to. The fallback is
+    // the browser client's own build-time project, so the two can never differ.
     const SUPABASE_URL =
       process.env.SUPABASE_SERVER_URL ??
       process.env.SUPABASE_URL ??
-      "https://mipbeciycmefyjiverid.supabase.co";
+      import.meta.env.VITE_SUPABASE_URL;
     const SUPABASE_PUBLISHABLE_KEY =
       process.env.SUPABASE_SERVER_PUBLISHABLE_KEY ??
       process.env.SUPABASE_PUBLISHABLE_KEY ??
-      "sb_publishable_61xG4dLiVDShhbzSqjcscw__44yW2fH";
+      import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
     if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
       const missing = [

@@ -10,7 +10,8 @@ const PII_PATTERNS: RegExp[] = [
   /\+?\d[\d\s().-]{6,}\d/g, // phone / MRN / national id
   /\b\d{1,3}\s*(?:y\/?o|yo|year[-\s]?old|yrs?|years?\s+old)\b/gi, // age
   /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/g, // dates
-  /\b(mr|mrs|ms|miss|dr|patient|pt)\.?\s+[A-Z][a-z]+\b/g, // named person
+  /\b(?:mr|mrs|miss|dr)\.?\s+[a-z\u00C0-\u024F\u0600-\u06FF'-]+/gi, // titled name, any case
+  /\b(?:Ms|ms|patient|pt)\.?\s+[A-Z][a-z]+\b/g, // named person ("MS" alone is a diagnosis)
   /\b\d{4,}\b/g, // long numbers (MRN, IDs)
 ];
 
@@ -37,6 +38,20 @@ export function normalizeComplaint(query: string, preferredCategory?: string | n
     .split(/\s+/)
     .filter((t) => t.length > 2 && !STOP.has(t));
   return tokens.slice(0, 8).join(" ").slice(0, 80);
+}
+
+const PUBLIC_REFERENCE = /^(?:10\.\d{4,9}\/[^\s@]+|\d{1,8}|PMC\d{1,9})$/i;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+/**
+ * Published-paper identifiers (DOI, PMID, PMCID) and internal record UUIDs are not
+ * patient data, but look like phone numbers or MRNs to the free-text scrub. Keep
+ * those exact shapes and scrub everything else.
+ */
+export function scrubReference(value?: string | null, max = 200): string | null {
+  const v = (value ?? "").trim();
+  if (PUBLIC_REFERENCE.test(v) || UUID.test(v)) return v.slice(0, max);
+  return scrubIdentifier(value, max);
 }
 
 /** Defence-in-depth scrub applied server-side before anything is persisted. */
