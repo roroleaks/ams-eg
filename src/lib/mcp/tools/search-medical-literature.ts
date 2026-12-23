@@ -1,6 +1,7 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { activeOnly } from "../active-only";
 import { z } from "zod";
+import { stripIdentifiers } from "@/lib/clinical-text";
 
 function rankPubType(pubType: string): number {
   const p = pubType.toLowerCase();
@@ -42,7 +43,14 @@ export default defineTool({
       const now = new Date();
       const fromYear = now.getFullYear() - yb;
       const toYear = now.getFullYear();
-      const clean = query.replace(/"/g, "");
+      // The query leaves the app: no names, contact details, file numbers or ages.
+      const clean = stripIdentifiers(query).replace(/"/g, "").trim();
+      if (!clean) {
+        return {
+          content: [{ type: "text", text: "Use clinical terms, without patient details." }],
+          isError: true,
+        };
+      }
       const q = [
         `(TITLE_ABS:"${clean}" OR "${clean}")`,
         `(SRC:MED OR SRC:PMC)`,

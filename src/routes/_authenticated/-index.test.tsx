@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   track: vi.fn(),
   roles: { isAdmin: false, isCoAdmin: false },
   match: vi.fn(),
+  uploads: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -24,6 +25,7 @@ vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/embed.functions", () => ({ embedQuery: h.embed }));
 vi.mock("@/lib/product-report.functions", () => ({ summarizeProductReport: h.report }));
 vi.mock("@/lib/literature.functions", () => ({ searchLiterature: h.literature }));
+vi.mock("@/lib/uploaded-docs.functions", () => ({ searchUploadedDocuments: h.uploads }));
 vi.mock("@/lib/analytics.functions", () => ({ logSearch: h.log }));
 vi.mock("@/lib/admin.functions", () => ({ isAdmin: async () => h.roles }));
 vi.mock("@/lib/profile.functions", () => ({
@@ -75,6 +77,7 @@ beforeEach(() => {
   h.embed.mockImplementation(async ({ data }) => ({ vec: [marker[data.query]] }));
   h.literature.mockResolvedValue({ items: [], error: null });
   h.log.mockResolvedValue({});
+  h.uploads.mockResolvedValue({ passages: [] });
   h.save.mockImplementation(async ({ data }) => ({ id: `history:${data.query}` }));
   h.attach.mockResolvedValue({});
   // The semantic pass finds one more product, which used to log the search twice.
@@ -148,6 +151,67 @@ describe("search page", () => {
     fireEvent.click(screen.getByText("Save complaint"));
     await wait(100);
     expect(screen.queryByText("Save complaint")).not.toBeNull();
+  });
+
+  it("stores and sends out only the clinical part of a search", async () => {
+    h.report.mockResolvedValue({ markdown: "## Executive Summary\nBody" });
+    h.toggle.mockResolvedValue({ favorited: true });
+    render(<Index />);
+    search("Fatma Hassan 01012345678 PCOS");
+    await wait(3000);
+    fireEvent.click(screen.getByText("Clinical Evidence Report"));
+    fireEvent.click(screen.getByText("Save complaint"));
+    await wait(100);
+    for (const fn of [h.log, h.save, h.literature, h.uploads, h.report, h.toggle, h.track]) {
+      expect(fn).toHaveBeenCalled();
+      expect(JSON.stringify(fn.mock.calls)).not.toMatch(/fatma|hassan|0101/i);
+    }
+    expect(h.save.mock.calls[0][0].data.query).toBe("PCOS");
+    expect(h.literature.mock.calls[0][0].data.query).toBe("PCOS");
+  });
+
+  it("records an unrecognised search without its text", async () => {
+    h.match.mockReturnValue([]);
+    render(<Index />);
+    search("Fatma Hassan");
+    await wait(3000);
+    expect(h.log.mock.calls[0][0].data.query).toBe("(no recognised clinical terms)");
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.literature).not.toHaveBeenCalled();
+  });
+
+  it("shows uploaded passages, even without a product, and never under another complaint", async () => {
+    const passage = { documentId: "d", title: "New guideline", page: 4, products: ["A"], score: 1 };
+    h.match.mockReturnValue([]);
+    h.uploads.mockImplementation(async ({ data }) => ({
+      passages: data.query === "PCOS" ? [{ ...passage, text: "PCOS passage" }] : [],
+    }));
+    render(<Index />);
+    search("PCOS");
+    await wait(1000);
+    expect(screen.getByText("PCOS passage")).toBeTruthy();
+    expect(screen.getByText("New guideline · p. 4 · A")).toBeTruthy();
+    expect(h.uploads).toHaveBeenCalledTimes(1);
+    search("Male infertility");
+    await wait(100);
+    expect(screen.queryByText("PCOS passage")).toBeNull();
+  });
+
+  it("gives the report uploaded passages only for the product they name", async () => {
+    h.report.mockResolvedValue({ markdown: "## Executive Summary\nBody" });
+    h.uploads.mockResolvedValue({
+      passages: [
+        { documentId: "d", title: "G", page: 1, text: "About A", products: ["A"], score: 1 },
+        { documentId: "d", title: "G", page: 2, text: "General", products: [], score: 1 },
+      ],
+    });
+    render(<Index />);
+    search("PCOS");
+    await wait(3000);
+    fireEvent.click(screen.getByText("Clinical Evidence Report"));
+    await wait(100);
+    const sent = h.report.mock.calls[0][0].data.products;
+    expect(sent.map((p: any) => p.passages.map((x: any) => x.text))).toEqual([["About A"], []]);
   });
 
   it("shows the admin link to view-only co-admins", async () => {

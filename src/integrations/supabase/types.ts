@@ -578,6 +578,24 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      searchable_documents: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          title: string
+          version: number
+          indexed_at: string | null
+          chunk_count: number
+        }[]
+      }
+      searchable_passages: {
+        Args: { p_document_id: string; p_from: number }
+        Returns: {
+          page: number | null
+          content: string
+          embedding: string | null
+        }[]
+      }
       admin_list_users: {
         Args: Record<PropertyKey, never>
         Returns: {

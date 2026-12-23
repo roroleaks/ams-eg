@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireActiveUser } from "@/lib/active-user";
+import { stripIdentifiers } from "@/lib/clinical-text";
 import { getLovableApiKey } from "@/lib/lovable-api-key";
 
 const Input = z.object({ query: z.string().min(1).max(500) });
@@ -15,6 +16,10 @@ export const embedQuery = createServerFn({ method: "POST" })
     }
     enforceRateLimit(clientKey("embed", context.userId), 240, 5 * 60_000);
 
+    // The AI service gets the wording, without contact details, numbers, ages or titled names.
+    const input = stripIdentifiers(data.query);
+    if (!input) return { vec: null as unknown as number[] };
+
     const key = getLovableApiKey();
     // AI embeddings only exist in the deployed (published) runtime. Lovable's
     // preview has no key, so degrade to keyword search instead of hard-failing.
@@ -28,7 +33,7 @@ export const embedQuery = createServerFn({ method: "POST" })
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify({
         model: "openai/text-embedding-3-small",
-        input: data.query,
+        input,
         dimensions: 512,
       }),
     });

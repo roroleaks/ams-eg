@@ -1,6 +1,7 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { activeOnly } from "../active-only";
 import { z } from "zod";
+import { searchUploadedPassages } from "@/lib/uploaded-docs.server";
 import chunksData from "@/data/chunks.json";
 
 type Chunk = {
@@ -100,7 +101,11 @@ export default defineTool({
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: activeOnly(
-    ({ query, product, limit }: { query: string; product?: string; limit?: number }) => {
+    async (
+      { query, product, limit }: { query: string; product?: string; limit?: number },
+      _ctx,
+      supabase,
+    ) => {
       const qTokens = tokenize(query);
       if (!qTokens.length) {
         return { content: [{ type: "text", text: "Empty query." }], isError: true };
@@ -124,6 +129,22 @@ export default defineTool({
           text: c.text.slice(0, 800),
         };
       });
+      // PDFs uploaded in Admin. A failure here must not hide the built-in monographs.
+      const uploaded = await searchUploadedPassages(supabase, query, null, cap).catch((e) => {
+        console.error("uploaded document search failed", e);
+        return [];
+      });
+      for (const p of uploaded) {
+        if (product && !p.products.includes(product)) continue;
+        top.push({
+          product: product ?? p.products[0] ?? null,
+          section: "Uploaded document",
+          page: p.page,
+          source: p.title,
+          score: Math.round(p.score * 100) / 100,
+          text: p.text.slice(0, 800),
+        });
+      }
       const summary =
         top.length === 0
           ? `No AMS passages matched "${query}".`

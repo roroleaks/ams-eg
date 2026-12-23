@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireActiveUser } from "@/lib/active-user";
+import { clinicalText } from "@/lib/clinical-text";
 import { complaintPhrases, complaintTokens, coreTokens } from "@/lib/complaint-phrases";
 import { dedupeEvidenceRaw, evidenceTier, isStudied, qualifiesEvidence, searchTerms } from "@/lib/literature-relevance";
 
@@ -212,6 +213,9 @@ export const searchLiterature = createServerFn({ method: "POST" })
     if (await permissionDenied(context, "can_search")) {
       throw new Error("Search permission is disabled for your account");
     }
+    // Everything below reaches public databases: only clinical terms may leave.
+    const query = clinicalText(data.query);
+    if (!query) return { items: [], total: 0, error: null };
     const yearsBack = data.yearsBack ?? 5;
     const limit = data.limit ?? 12;
     const now = new Date();
@@ -219,7 +223,7 @@ export const searchLiterature = createServerFn({ method: "POST" })
     const toYear = now.getFullYear();
     const toDate = now.toISOString().slice(0, 10);
 
-    const cacheKey = `${normalizeQuery(data.query)}|${yearsBack}|${limit}|${(data.ingredients ?? []).slice().sort().join(",")}`;
+    const cacheKey = `${normalizeQuery(query)}|${yearsBack}|${limit}|${(data.ingredients ?? []).slice().sort().join(",")}`;
     const hit = cache.get(cacheKey);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
     const pending = inflight.get(cacheKey);
@@ -234,8 +238,8 @@ export const searchLiterature = createServerFn({ method: "POST" })
         // PMC (free PubMed/PMC API) is queried for complaint AND ingredient in
         // title/abstract, peer-reviewed only, then re-ranked locally.
         const ingTerms = searchTerms(data.ingredients ?? []);
-        const toks = complaintTokens(data.query);
-        const phrases = complaintPhrases(data.query);
+        const toks = complaintTokens(query);
+        const phrases = complaintPhrases(query);
         const core = coreTokens(toks);
         // Non-Latin or very short queries can leave no usable terms: an empty
         // clause would be a malformed query to every provider.
