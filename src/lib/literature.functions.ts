@@ -2,8 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireActiveUser } from "@/lib/active-user";
 import { clinicalText } from "@/lib/clinical-text";
-import { complaintPhrases, complaintTokens, coreTokens } from "@/lib/complaint-phrases";
-import { dedupeEvidenceRaw, evidenceTier, isStudied, qualifiesEvidence, searchTerms } from "@/lib/literature-relevance";
+import { complaintContext, complaintPhrases, complaintTokens, coreTokens } from "@/lib/complaint-phrases";
+import { dedupeEvidenceRaw, evidenceTier, inContext, isStudied, qualifiesConditionEvidence, qualifiesEvidence, searchTerms, selectConditionEvidence } from "@/lib/literature-relevance";
+import type { LiteratureScope } from "@/lib/report-references";
 
 const Input = z.object({
   query: z.string().min(1).max(500),
@@ -28,6 +29,8 @@ export interface LiteratureItem {
   openAccess?: boolean;
   matchedIngredients?: string[];
   relevance?: number;
+  /** Why the paper is listed; "condition" papers are not evidence for any product. */
+  scope?: LiteratureScope;
   /** Set by the background validation engine. */
   validated?: boolean;
   validationNote?: string;
@@ -45,13 +48,19 @@ function normalizeQuery(q: string): string {
 }
 
 
-async function epmc(query: string, pageSize: number) {
+/** With fewer recent ingredient papers than this, older and condition papers are added. */
+const MIN_PAPERS = 3;
+const OLDER_YEARS = 15;
+const STUDY_TYPES =
+  '(PUB_TYPE:"Randomized Controlled Trial" OR PUB_TYPE:"Meta-Analysis" OR PUB_TYPE:"Systematic Review" OR PUB_TYPE:"Practice Guideline" OR PUB_TYPE:"Guideline" OR TITLE:"randomized" OR TITLE:"randomised" OR TITLE:"systematic review" OR TITLE:"meta-analysis" OR TITLE:"guideline")';
+
+async function epmc(query: string, pageSize: number, timeoutMs = 12000) {
   const url = new URL("https://www.ebi.ac.uk/europepmc/webservices/rest/search");
   url.searchParams.set("query", query);
   url.searchParams.set("format", "json");
   url.searchParams.set("resultType", "core");
   url.searchParams.set("pageSize", String(pageSize));
-  const res = await fetch(url.toString(), { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+  const res = await fetch(url.toString(), { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`europepmc ${res.status}`);
   return (await res.json()) as { hitCount?: number; resultList?: { result?: Array<Record<string, unknown>> } };
 }
@@ -241,6 +250,7 @@ export const searchLiterature = createServerFn({ method: "POST" })
         const toks = complaintTokens(query);
         const phrases = complaintPhrases(query);
         const core = coreTokens(toks);
+        const context = complaintContext(query);
         // Non-Latin or very short queries can leave no usable terms: an empty
         // clause would be a malformed query to every provider.
         if (!phrases.length && !core.length) return { items: [], total: 0, error: null };
@@ -250,9 +260,11 @@ export const searchLiterature = createServerFn({ method: "POST" })
         const ingClause = ingTerms.length
           ? `(${ingTerms.map((t) => `TITLE_ABS:"${t}"`).join(" OR ")})`
           : null;
-        const build = (from: number) => [
+        const build = (from: number, only: { condition?: boolean; studies?: boolean } = {}) => [
           complaintClause,
-          ingClause,
+          context ? `(${context.map((t) => `TITLE_ABS:"${t}"`).join(" OR ")})` : null,
+          only.condition ? null : ingClause,
+          only.studies ? STUDY_TYPES : null,
           `(SRC:MED OR SRC:PMC)`,
           `LANG:eng`,
           `FIRST_PDATE:[${from}-01-01 TO ${toDate}]`,
@@ -285,8 +297,21 @@ export const searchLiterature = createServerFn({ method: "POST" })
           if (sourceStatus["Europe PMC"] === "ok") return rows;
           return source("PubMed", () => pubmed(buildPubmed(fromYear), 100));
         })();
+        // Extra Europe PMC queries. They only ever add papers, so a failure is not an error.
+        const extra = async (query: string): Promise<Raw[]> => {
+          try {
+            const j = await epmc(query, 100, 8000);
+            return (j.resultList?.result ?? []).map((r) => ({ ...r, source: "Europe PMC" }));
+          } catch (err) {
+            console.warn("Extra literature query failed", err instanceof Error ? err.message : "");
+            return [];
+          }
+        };
         const batches = await Promise.all([
           primary,
+          // Common topics have thousands of papers: ask for trials and reviews by name,
+          // or they never reach the first page.
+          extra(build(fromYear, { studies: true })),
           source("OpenAlex", () => openAlex(phrases, ingTerms, fromYear, toDate)),
           source("Semantic Scholar", () => semanticScholar(phrases, ingTerms, fromYear, toYear)),
           source("Crossref", () => crossref(phrases, ingTerms, fromYear, toDate)),
@@ -296,7 +321,7 @@ export const searchLiterature = createServerFn({ method: "POST" })
         }
         const raw = dedupeEvidenceRaw(batches.flat());
 
-        const items: LiteratureItem[] = raw.map((r) => {
+        const toItem = (r: Raw): LiteratureItem => {
           const pubTypes = (r.pubTypeList as { pubType?: string[] } | undefined)?.pubType ?? [];
           const pubType = Array.isArray(pubTypes) && pubTypes.length ? pubTypes.join("; ") : String(r.pubType ?? "Journal Article");
           const doi = (r.doi as string | undefined) ?? null;
@@ -310,7 +335,7 @@ export const searchLiterature = createServerFn({ method: "POST" })
             : pmid
             ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`
             : "https://europepmc.org/";
-          const title = String(r.title ?? "Untitled").replace(/\.$/, "");
+          const title = xmlText(String(r.title ?? "Untitled")).replace(/\.$/, "");
           const abstract = String(r.abstractText ?? "").replace(/<[^>]+>/g, "");
           const tl = title.toLowerCase();
           const al = abstract.toLowerCase();
@@ -337,13 +362,42 @@ export const searchLiterature = createServerFn({ method: "POST" })
             matchedIngredients,
             relevance,
           };
-        });
+        };
+        const select = (
+          rows: Raw[],
+          scope: LiteratureScope,
+          qualifies: (i: LiteratureItem) => boolean,
+        ) =>
+          rows
+            .map(toItem)
+            .filter((i) => inContext(i, context) && qualifies(i))
+            .map((i) => ({ ...i, scope, evidenceRank: evidenceTier(i) }))
+            .sort((a, b) => a.evidenceRank - b.evidenceRank || Number(b.year) - Number(a.year) || (b.relevance ?? 0) - (a.relevance ?? 0));
 
-        const finalItems = items
-          .filter(i => qualifiesEvidence(i, phrases, core, ingTerms, fromYear, toYear))
-          .map(i => ({ ...i, evidenceRank: evidenceTier(i) }))
-          .sort((a, b) => a.evidenceRank - b.evidenceRank || Number(b.year) - Number(a.year) || (b.relevance ?? 0) - (a.relevance ?? 0))
-          .slice(0, limit);
+        const recent = select(raw, "recent", (i) =>
+          qualifiesEvidence(i, phrases, core, ingTerms, fromYear, toYear),
+        );
+        let finalItems = recent.slice(0, limit);
+        // Few or no recent papers on the ingredients: add older ones held to the same
+        // rules, then trials and reviews about the complaint itself, each marked as such.
+        if (recent.length < MIN_PAPERS) {
+          const olderFrom = toYear - OLDER_YEARS;
+          const [olderRaw, conditionRaw] = await Promise.all([
+            extra(build(olderFrom, { studies: true })),
+            extra(build(fromYear, { studies: true, condition: true })),
+          ]);
+          const older = select(dedupeEvidenceRaw(olderRaw), "older", (i) =>
+            // Older papers must also be about the complaint, not only mention it.
+            qualifiesConditionEvidence(i, phrases, core, olderFrom, fromYear - 1) &&
+            qualifiesEvidence(i, phrases, core, ingTerms, olderFrom, fromYear - 1),
+          );
+          const known = new Set([...recent, ...older].map((i) => i.title.toLowerCase()));
+          const condition = selectConditionEvidence(
+            select(dedupeEvidenceRaw(conditionRaw), "condition", (i) => !known.has(i.title.toLowerCase())),
+            phrases, core, fromYear, toYear,
+          );
+          finalItems = [...recent, ...older.slice(0, 5), ...condition].slice(0, limit);
+        }
         return { items: finalItems, total: finalItems.length, error: null, sourceStatus };
       } catch (err) {
         console.error("searchLiterature failed:", err);

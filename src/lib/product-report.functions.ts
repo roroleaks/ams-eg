@@ -28,12 +28,14 @@ const LiteratureSchema = z.object({
   pmid: z.string().nullable(),
   pmcid: z.string().nullable().optional(),
   pubType: z.string(),
+  scope: z.enum(["recent", "older", "condition"]).optional(),
 });
 
 const Input = z.object({
   complaint: z.string().min(1).max(500),
   products: z.array(ProductSchema).max(10),
   literature: z.array(LiteratureSchema).max(20).optional(),
+  literatureStatus: z.enum(["ok", "off", "failed"]).default("ok"),
 });
 
 export const summarizeProductReport = createServerFn({ method: "POST" })
