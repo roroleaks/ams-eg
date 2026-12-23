@@ -26,7 +26,6 @@ export interface AuthUser {
   id: string;
   email: string | null;
   name?: string;
-  avatar?: string;
   metadata: Record<string, unknown>;
 }
 
@@ -84,8 +83,6 @@ function toAuthUser(u: {
     id: u.id,
     email: u.email ?? null,
     name: (meta.full_name as string | undefined) ?? (meta.name as string | undefined),
-    avatar:
-      (meta.avatar_url as string | undefined) ?? (meta.picture as string | undefined),
     metadata: meta,
   };
 }

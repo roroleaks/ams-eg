@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,10 +10,11 @@ type UserOutcome = Awaited<ReturnType<typeof supabase.auth.getUser>>;
 
 function AuthLoading() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#0b3d2e]">
+    <div className="flex min-h-screen items-center justify-center brand-backdrop bg-background">
       <div className="flex flex-col items-center gap-4">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/20 border-t-white" />
-        <p className="text-sm font-medium text-white/80">Checking your session…</p>
+        <BrandLogo className="h-28 sm:h-32" />
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
+        <p className="text-sm font-medium text-muted-foreground">Checking your session…</p>
       </div>
     </div>
   );

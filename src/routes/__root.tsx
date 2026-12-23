@@ -79,6 +79,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "theme-color", content: "#0b6b3a" },
       { title: "AMS Product Advisor" },
       { name: "description", content: "Search tool in AMS producrs" },
       { name: "author", content: "Lovable" },
@@ -95,7 +96,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", type: "image/png", href: "/ams-logo.png" },
+      { rel: "icon", type: "image/svg+xml", href: "/ams-mark.svg" },
+      { rel: "apple-touch-icon", href: "/ams-logo.png" },
     ],
   }),
   shellComponent: RootShell,

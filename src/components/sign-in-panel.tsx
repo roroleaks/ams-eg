@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
@@ -585,7 +586,7 @@ export function SignInPanel({
     <div>
       {/* Header */}
       <div className="flex items-center gap-3">
-        <img src="/ams-logo.png" alt="AMS" className="h-10 w-10" />
+        <BrandLogo />
         <div>
           <h1 className="text-lg font-semibold">AMS Clinical Reference</h1>
           <p className="text-sm text-muted-foreground">

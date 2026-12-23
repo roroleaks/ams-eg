@@ -650,7 +650,6 @@ export const listRegisteredUsers = createServerFn({ method: "GET" })
         full_name: p.full_name,
         display_name: p.display_name,
         email: p.email ?? authById.get(p.id)?.email ?? null,
-        avatar_url: p.avatar_url,
         provider: p.provider,
         created_at: p.created_at,
         last_login_at: p.last_login_at ?? authById.get(p.id)?.last_sign_in_at ?? null,
