@@ -108,6 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const statusRef = useRef<AuthStatus>("loading");
   const restoringRef = useRef(false);
   const signOutInFlightRef = useRef<Promise<void> | null>(null);
+  const signedInUserRef = useRef<string | null>(null);
   const signedOutByListenerRef = useRef(false);
   const localSignOutRef = useRef(false);
   const authGenerationRef = useRef(0);
@@ -121,8 +122,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (startedRef.current) return;
     startedRef.current = true;
 
+    // The auth client reports restored sessions and new sign-ins with the same
+    // SIGNED_IN event, so they are told apart here: a sign-in link lands with
+    // tokens in the URL, and any SIGNED_IN before the first load has finished
+    // is only the stored session being restored.
+    let arrivedWithTokens = /[#&]access_token=/.test(window.location.hash);
+    let initialised = false;
+
     const applySession = (s: Session) => {
       if (cancelledRef.current) return;
+      signedInUserRef.current = s.user.id;
+      if (arrivedWithTokens) {
+        arrivedWithTokens = false;
+        setSignInCount((c) => c + 1);
+      }
       setSession({
         user_id: s.user.id,
         email: s.user.email ?? null,
@@ -133,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     const clearAuthState = () => {
+      signedInUserRef.current = null;
       setUser(null);
       setSession(null);
       setStatus("unauthenticated");
@@ -154,6 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         null as never,
       );
 
+      initialised = true;
       if (cancelledRef.current || gen !== authGenerationRef.current) {
         restoringRef.current = false;
         return;
@@ -223,9 +238,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ) {
         // A stale event from a previous generation must never re-authenticate.
         if (gen !== authGenerationRef.current) return;
-        // Only genuine sign-ins increment the counter — never restores (the
-        // first event on a refreshed page is INITIAL_SESSION, not SIGNED_IN).
-        if (event === "SIGNED_IN") setSignInCount((c) => c + 1);
+        // Only genuine sign-ins increment the counter — never restores. Supabase also re-emits SIGNED_IN whenever the tab regains focus, so an
+        // already signed-in user does not count again.
+        if (event === "INITIAL_SESSION") initialised = true;
+        if (
+          event === "SIGNED_IN" &&
+          initialised &&
+          !arrivedWithTokens &&
+          sess &&
+          sess.user.id !== signedInUserRef.current
+        )
+          setSignInCount((c) => c + 1);
         if (sess) applySession(sess);
         else clearAuthState();
       }

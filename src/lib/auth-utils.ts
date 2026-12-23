@@ -12,6 +12,9 @@
 export function safeNext(next: string | null | undefined): string {
   if (typeof next !== "string" || !next.startsWith("/") || next.startsWith("//")) return "/";
   if (/^[/\\]{2}/.test(next)) return "/";
+  // Browsers drop tabs and newlines while parsing, turning "/\t/evil.com" into "//evil.com".
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(next)) return "/";
   if (next === "/auth" || next.startsWith("/auth/") || next.startsWith("/auth?")) return "/";
   return next;
 }

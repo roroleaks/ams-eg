@@ -4,6 +4,7 @@
 //     componentTagger (dev-only), VITE_* env injection, @ path alias, React/TanStack dedupe,
 //     error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
+import { resolve } from "node:path";
 import type { Plugin } from "vite";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { mcpPlugin } from "@lovable.dev/mcp-js/stacks/tanstack/vite";
@@ -36,6 +37,18 @@ function devCloudflareEnvShim(): Plugin {
   };
 }
 
+// Vite reports `root` with forward slashes, but the MCP plugin compares it with
+// native paths and refuses to start on Windows. Give it a native root there.
+function mcpPluginCrossPlatform(): Plugin {
+  const plugin = mcpPlugin() as Plugin;
+  const original = plugin.configResolved;
+  if (process.platform !== "win32" || typeof original !== "function") return plugin;
+  plugin.configResolved = function (config) {
+    return original.call(this, { ...config, root: resolve(config.root) });
+  };
+  return plugin;
+}
+
 export default defineConfig({
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
@@ -43,6 +56,6 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
-    plugins: [mcpPlugin(), devCloudflareEnvShim()],
+    plugins: [mcpPluginCrossPlatform(), devCloudflareEnvShim()],
   },
 });

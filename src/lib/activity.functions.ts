@@ -4,13 +4,14 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   roleFor,
   countBy,
+  endOfRange,
   since,
   dailySeries,
   summarize,
   uniqueProductViews,
   type EventRow,
 } from "@/lib/activity.server";
-import { scrubIdentifier } from "@/lib/activity-privacy";
+import { scrubIdentifier, scrubReference } from "@/lib/activity-privacy";
 import {
   EventInput,
   AuditFilter,
@@ -50,7 +51,7 @@ export const recordActivity = createServerFn({ method: "POST" })
       const category = CATEGORY_OF[data.event_type];
       if (!category) return { ok: true };
       const role = await roleFor(context.supabase, context.userId);
-      await context.supabase.from("activity_events").insert({
+      const { error } = await context.supabase.from("activity_events").insert({
         user_id: context.userId,
         user_role: role,
         organization: scrubIdentifier(data.organization ?? null, 120),
@@ -60,11 +61,12 @@ export const recordActivity = createServerFn({ method: "POST" })
         // Normalised clinical category only — never raw patient free text.
         complaint_id: scrubIdentifier(data.complaint_id ?? null, 80),
         product_id: scrubIdentifier(data.product_id ?? null, 120),
-        report_id: scrubIdentifier(data.report_id ?? null, 120),
-        reference_id: scrubIdentifier(data.reference_id ?? null, 200),
+        report_id: scrubReference(data.report_id ?? null, 120),
+        reference_id: scrubReference(data.reference_id ?? null, 200),
         result_count: data.result_count ?? null,
         immutable: IMMUTABLE_CATEGORIES.includes(category),
       });
+      if (error) console.error("recordActivity failed", error.message);
     } catch (e) {
       console.error("recordActivity failed", e);
     }
@@ -123,6 +125,10 @@ export const activityDashboard = createServerFn({ method: "GET" })
       .limit(20000);
     if (error) throw new Error(error.message);
     const rows = (rowsRaw ?? []) as EventRow[];
+    // The query always covers 30 days for the fixed "this month" cards; every
+    // other figure must respect the range the admin selected.
+    const rangeStart = since(data.days);
+    const ranged = rows.filter((r) => r.created_at >= rangeStart);
 
     const dayAgo = since(1);
     const weekAgo = since(7);
@@ -137,7 +143,7 @@ export const activityDashboard = createServerFn({ method: "GET" })
       rows.filter((r) => r.created_at >= monthAgo && r.user_id).map((r) => r.user_id),
     ).size;
 
-    const noResult = rows.filter((r) => r.event_type === "search_no_result");
+    const noResult = ranged.filter((r) => r.event_type === "search_no_result");
 
     return {
       totals: {
@@ -146,37 +152,37 @@ export const activityDashboard = createServerFn({ method: "GET" })
         searchesToday: rows.filter((r) => isSearch(r) && r.created_at >= dayAgo).length,
         searchesWeek: rows.filter((r) => isSearch(r) && r.created_at >= weekAgo).length,
         searchesMonth: rows.filter((r) => isSearch(r) && r.created_at >= monthAgo).length,
-        reports: rows.filter((r) => r.event_type === "report_generated").length,
-        productsViewed: uniqueProductViews(rows),
-        evidenceOpened: rows.filter((r) => r.event_type === "evidence_report_opened").length,
-        favorites: rows.filter((r) => r.event_type === "product_favorited").length,
-        exports: rows.filter((r) => r.event_type === "report_exported").length,
+        reports: ranged.filter((r) => r.event_type === "report_generated").length,
+        productsViewed: uniqueProductViews(ranged),
+        evidenceOpened: ranged.filter((r) => r.event_type === "evidence_report_opened").length,
+        favorites: ranged.filter((r) => r.event_type === "product_favorited").length,
+        exports: ranged.filter((r) => r.event_type === "report_exported").length,
       },
-      topComplaints: countBy(rows.filter(isSearch), "complaint_id", 12),
+      topComplaints: countBy(ranged.filter(isSearch), "complaint_id", 12),
       topProductsMatched: countBy(
-        rows.filter((r) => r.event_type === "product_result_viewed"),
+        ranged.filter((r) => r.event_type === "product_result_viewed"),
         "product_id",
         12,
       ),
       topProductsOpened: countBy(
-        rows.filter((r) => r.event_type === "product_details_opened"),
+        ranged.filter((r) => r.event_type === "product_details_opened"),
         "product_id",
         12,
       ),
       topProductsFavorited: countBy(
-        rows.filter((r) => r.event_type === "product_favorited"),
+        ranged.filter((r) => r.event_type === "product_favorited"),
         "product_id",
         12,
       ),
       topProductsInReports: countBy(
-        rows.filter((r) => r.category === "report" && r.product_id),
+        ranged.filter((r) => r.category === "report" && r.product_id),
         "product_id",
         12,
       ),
       evidence: {
-        evidenceReports: rows.filter((r) => r.event_type === "evidence_report_opened").length,
-        references: rows.filter((r) => r.event_type === "reference_opened").length,
-        monographs: rows.filter((r) => r.event_type === "monograph_opened").length,
+        evidenceReports: ranged.filter((r) => r.event_type === "evidence_report_opened").length,
+        references: ranged.filter((r) => r.event_type === "reference_opened").length,
+        monographs: ranged.filter((r) => r.event_type === "monograph_opened").length,
       },
       noResult: countBy(noResult, "complaint_id", 15),
       noResultTotal: noResult.length,
@@ -198,7 +204,7 @@ export const listAuditLog = createServerFn({ method: "POST" })
       .order("created_at", { ascending: false })
       .limit(data.limit);
     q = q.gte("created_at", data.from ? new Date(data.from).toISOString() : since(data.days));
-    if (data.to) q = q.lte("created_at", new Date(data.to).toISOString());
+    if (data.to) q = q.lt("created_at", endOfRange(data.to));
     if (data.event_type) q = q.eq("event_type", data.event_type);
     if (data.category) q = q.eq("category", data.category);
     if (data.complaint_id) q = q.ilike("complaint_id", `%${data.complaint_id}%`);

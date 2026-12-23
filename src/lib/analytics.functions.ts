@@ -8,12 +8,13 @@ export const logSearch = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => LogInput.parse(d))
   .handler(async ({ data, context }) => {
     try {
-      await context.supabase.from("search_analytics").insert({
+      const { error } = await context.supabase.from("search_analytics").insert({
         query: data.query,
         result_count: data.result_count,
         mode: data.mode ?? null,
         user_id: context.userId,
       });
+      if (error) console.error("logSearch failed", error.message);
     } catch (e) {
       // Never let analytics break the app
       console.error("logSearch failed", e);

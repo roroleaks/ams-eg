@@ -44,7 +44,13 @@ export function since(days: number): string {
   return new Date(Date.now() - days * 86400_000).toISOString();
 }
 
-/** Daily buckets for the trend chart. */
+/** Exclusive upper bound; a date-only value includes that whole day. */
+export function endOfRange(to: string): string {
+  const t = new Date(to).getTime();
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(to) ? t + 86400_000 : t + 1).toISOString();
+}
+
+/** Daily buckets for the trend chart, using the same definitions as the summary cards. */
 export function dailySeries(rows: EventRow[], days: number) {
   const buckets = new Map<string, { date: string; searches: number; views: number; reports: number }>();
   for (let i = days - 1; i >= 0; i--) {
@@ -55,9 +61,9 @@ export function dailySeries(rows: EventRow[], days: number) {
     const d = r.created_at.slice(0, 10);
     const b = buckets.get(d);
     if (!b) continue;
-    if (r.category === "search") b.searches += 1;
-    else if (r.category === "product") b.views += 1;
-    else if (r.category === "report") b.reports += 1;
+    if (r.event_type === "search_performed") b.searches += 1;
+    else if (r.event_type === "product_details_opened") b.views += 1;
+    else if (r.event_type === "report_generated") b.reports += 1;
   }
   return [...buckets.values()];
 }

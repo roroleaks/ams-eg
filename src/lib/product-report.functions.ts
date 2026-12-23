@@ -38,15 +38,12 @@ const Input = z.object({
 export const summarizeProductReport = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => Input.parse(d))
   .middleware([requireSupabaseAuth])
-  .handler(async ({ data }) => {
-    const { getOptionalCaller, permissionDenied, clientKey, enforceRateLimit } = await import(
-      "@/lib/ai-guard.server"
-    );
-    const caller = await getOptionalCaller();
-    if (await permissionDenied(caller, "can_summarize")) {
+  .handler(async ({ data, context }) => {
+    const { permissionDenied, clientKey, enforceRateLimit } = await import("@/lib/ai-guard.server");
+    if (await permissionDenied(context, "can_summarize")) {
       throw new Error("Summary permission is disabled for your account");
     }
-    enforceRateLimit(clientKey("report", caller.userId), caller.userId ? 30 : 8, 10 * 60_000);
+    enforceRateLimit(clientKey("report", context.userId), 30, 10 * 60_000);
 
     const { generateProductReport } = await import("@/lib/product-report.server");
     const markdown = await generateProductReport(data);

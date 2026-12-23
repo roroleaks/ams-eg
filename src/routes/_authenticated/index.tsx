@@ -114,10 +114,15 @@ export const Route = createFileRoute("/_authenticated/")({
   component: Index,
 });
 
+/** Sign-ins already recorded; module-level so returning to this page never counts one twice. */
+let recordedSignIns = 0;
+
 function Index() {
   const { q: initialQuery } = Route.useSearch();
   const [query, setQuery] = useState(initialQuery ?? "");
-  const [qVec, setQVec] = useState<Float32Array | null>(null);
+  // The vector is stored with the query it was made from: scoring one complaint
+  // with another complaint's vector recommends the wrong products.
+  const [embedded, setEmbedded] = useState<{ q: string; vec: Float32Array | null } | null>(null);
   const [ready, setReady] = useState(false);
   const [embedding, setEmbedding] = useState(false);
   const embedFn = useServerFn(embedQuery);
@@ -131,16 +136,22 @@ function Index() {
   const toggleFavoriteFn = useServerFn(toggleFavorite);
   const listFavoritesFn = useServerFn(listFavorites);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
-  const historyIdRef = useRef<string | null>(null);
+  /** Saved history row per query, so a report is always attached to its own search. */
+  const historyIdsRef = useRef(new Map<string, string>());
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const litQueryRef = useRef("");
   const [report, setReport] = useState<string | null>(null);
-  const [reporting, setReporting] = useState(false);
+  /** The query whose report is being generated, if any. */
+  const [reportingFor, setReportingFor] = useState<string | null>(null);
+  const reporting = reportingFor !== null && reportingFor === query.trim();
   const [reportError, setReportError] = useState<string | null>(null);
   const [literature, setLiterature] = useState<LiteratureItem[]>([]);
   const [litLoading, setLitLoading] = useState(false);
   const [litError, setLitError] = useState<string | null>(null);
   const litSettledRef = useRef(false);
   const [useLiterature, setUseLiterature] = useState(true);
-  const { status, user, signInCount, signOutCount, signingOut, signOut } = useAuth();
+  const { status, user, signInCount, signingOut, signOut } = useAuth();
   const authLoading = status === "loading";
   const session = useMemo(
     () => (user ? { email: user.email ?? undefined, name: user.name, avatar: user.avatar } : null),
@@ -148,8 +159,6 @@ function Index() {
   );
   const [isAdmin, setIsAdmin] = useState(false);
   const userIdRef = useRef<string | null>(null);
-  const lastSignInCountRef = useRef(0);
-  const lastSignOutCountRef = useRef(0);
   const seqRef = useRef(0);
   const lastLoggedRef = useRef<string>("");
   const { openGate, closeGate, resumePending, pending } = useAuthGate();
@@ -181,7 +190,7 @@ function Index() {
     if (status === "authenticated" && user) {
       if (userIdRef.current === user.id) return;
       userIdRef.current = user.id;
-      isAdminServer().then((r) => setIsAdmin(r.isAdmin)).catch(() => setIsAdmin(false));
+      isAdminServer().then((r) => setIsAdmin(r.isAdmin || r.isCoAdmin)).catch(() => setIsAdmin(false));
       touchProfileFn().catch(() => {});
       listFavoritesFn()
         .then(({ favorites: f }) =>
@@ -195,22 +204,16 @@ function Index() {
     }
   }, [status, user, isAdminServer, touchProfileFn, listFavoritesFn]);
 
-  // Analytics fire only on real sign-in/sign-out events, never on restores or
-  // page refreshes (the provider exposes event counters, not restore state).
+  // Analytics fire only on real sign-in events, never on restores or page
+  // refreshes. Sign-outs are recorded by the shared sign-out operation, which
+  // still holds a valid token at that point.
   useEffect(() => {
-    if (signInCount > lastSignInCountRef.current && user) {
-      lastSignInCountRef.current = signInCount;
+    if (signInCount > recordedSignIns && user) {
+      recordedSignIns = signInCount;
       startNewSession();
       track({ event_type: "user_signed_in" });
     }
   }, [signInCount, user]);
-
-  useEffect(() => {
-    if (signOutCount > lastSignOutCountRef.current) {
-      lastSignOutCountRef.current = signOutCount;
-      track({ event_type: "user_signed_out" });
-    }
-  }, [signOutCount]);
 
   useSessionTracker(!!session && !signingOut);
 
@@ -242,18 +245,21 @@ function Index() {
   // Debounced query embedding
   useEffect(() => {
     const q = query.trim();
+    const mySeq = ++seqRef.current;
     if (!q) {
-      setQVec(null);
+      setEmbedded(null);
+      setEmbedding(false);
       return;
     }
-    const mySeq = ++seqRef.current;
     setEmbedding(true);
     const handle = setTimeout(async () => {
       try {
         const { vec } = await embedFn({ data: { query: q } });
-        if (mySeq === seqRef.current) setQVec(vec ? new Float32Array(vec) : null);
+        if (mySeq === seqRef.current) {
+          setEmbedded({ q, vec: vec ? new Float32Array(vec) : null });
+        }
       } catch {
-        if (mySeq === seqRef.current) setQVec(null);
+        if (mySeq === seqRef.current) setEmbedded({ q, vec: null });
       } finally {
         if (mySeq === seqRef.current) setEmbedding(false);
       }
@@ -266,9 +272,12 @@ function Index() {
   // Ranking itself is unchanged.
   const deferredQuery = useDeferredValue(query);
   const matches: ProductMatch[] = useMemo(() => {
-    if (!deferredQuery.trim()) return [];
-    return matchProducts(deferredQuery, ready ? qVec : null);
-  }, [deferredQuery, qVec, ready]);
+    const q = deferredQuery.trim();
+    if (!q) return [];
+    return matchProducts(deferredQuery, ready && embedded?.q === q ? embedded.vec : null);
+  }, [deferredQuery, embedded, ready]);
+  /** Vector for the text currently in the box, or null while it is pending. */
+  const qVec = embedded?.q === query.trim() ? embedded.vec : null;
 
 
   // A single, ordered view of the page's current background work. Products
@@ -308,6 +317,11 @@ function Index() {
       setLitError(null);
       setLitLoading(false);
       return;
+    }
+    // Papers found for the previous complaint must not appear under this one.
+    if (litQueryRef.current !== q) {
+      litQueryRef.current = q;
+      setLiterature([]);
     }
     let cancelled = false;
     litSettledRef.current = false;
@@ -353,14 +367,11 @@ function Index() {
   useEffect(() => {
     const q = query.trim();
     if (!q || q.length < 2) return;
+    // Wait for the final (semantic) result: one search is recorded exactly once.
+    if (embedding || !session) return;
     const handle = setTimeout(() => {
-      const key = `${q}|${matches.length}`;
-      if (lastLoggedRef.current === key) return;
-      lastLoggedRef.current = key;
-      if (!session) {
-        historyIdRef.current = null;
-        return;
-      }
+      if (lastLoggedRef.current === q) return;
+      lastLoggedRef.current = q;
       logFn({
         data: {
           query: q,
@@ -382,12 +393,12 @@ function Index() {
         },
       })
         .then(({ id }) => {
-          historyIdRef.current = id;
+          historyIdsRef.current.set(q, id);
         })
         .catch(() => {});
     }, 1200);
     return () => clearTimeout(handle);
-  }, [query, matches, qVec, logFn, session, saveHistoryFn]);
+  }, [query, matches, qVec, embedding, logFn, session, saveHistoryFn]);
 
   async function onToggleFavorite(
     item_type: "product" | "complaint",
@@ -396,15 +407,20 @@ function Index() {
   ) {
     if (!session) return;
     const k = `${item_type}:${item_key}`;
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      if (next.has(k)) next.delete(k);
-      else next.add(k);
-      return next;
-    });
+    const mark = (on: boolean) =>
+      setFavorites((prev) => {
+        const next = new Set(prev);
+        if (on) next.add(k);
+        else next.delete(k);
+        return next;
+      });
+    const before = favorites.has(k);
+    mark(!before);
     try {
-      await toggleFavoriteFn({ data: { item_type, item_key, label: label ?? item_key } });
-      const adding = !favorites.has(k);
+      const { favorited: adding } = await toggleFavoriteFn({
+        data: { item_type, item_key, label: label ?? item_key },
+      });
+      mark(adding);
       if (item_type === "product") {
         track({ event_type: adding ? "product_favorited" : "product_unfavorited", product_id: item_key });
         if (adding) track({ event_type: "product_saved", product_id: item_key });
@@ -412,28 +428,32 @@ function Index() {
         track({ event_type: "search_saved", complaint_id: normalizeComplaint(item_key) });
       }
     } catch {
-      /* optimistic UI is close enough */
+      mark(before); // not saved, so do not show it as saved
     }
   }
 
   async function handleReport() {
+    // Everything below belongs to this complaint, even if the doctor searches for
+    // another one while the report is being written.
+    const q = query.trim();
+    const isCurrent = () => queryRef.current.trim() === q;
     if (reporting || !matches.length) return;
-    setReporting(true);
+    setReportingFor(q);
     setReportError(null);
     try {
       let lit = literature;
       if (useLiterature && lit.length === 0) {
         try {
-          const { items } = await literatureFn({ data: { query, yearsBack: 5, limit: 25, ingredients: litIngredients } });
+          const { items } = await literatureFn({ data: { query: q, yearsBack: 5, limit: 25, ingredients: litIngredients } });
           lit = items;
-          setLiterature(items);
+          if (isCurrent()) setLiterature(items);
         } catch {
           lit = [];
         }
       }
       const { markdown } = await reportFn({
         data: {
-          complaint: query.trim(),
+          complaint: q,
           products: matches.slice(0, 6).map((m) => ({
             name: m.product,
             matchedIndications: m.matchedIndications,
@@ -457,23 +477,26 @@ function Index() {
           })),
         },
       });
-      setReport(markdown);
+      if (isCurrent()) setReport(markdown);
+      const historyId = historyIdsRef.current.get(q) ?? null;
       track({
         event_type: "report_generated",
-        complaint_raw: query.trim(),
-        report_id: historyIdRef.current,
+        complaint_raw: q,
+        report_id: historyId,
         result_count: matches.length,
       });
-      if (session && historyIdRef.current) {
+      if (session && historyId) {
         attachReportFn({
-          data: { id: historyIdRef.current, report_markdown: markdown.slice(0, 60000) },
+          data: { id: historyId, report_markdown: markdown.slice(0, 60000) },
         }).catch(() => {});
-        track({ event_type: "report_saved", report_id: historyIdRef.current });
+        track({ event_type: "report_saved", report_id: historyId });
       }
     } catch (e) {
-      setReportError(e instanceof Error ? e.message : "Failed to generate report");
+      if (isCurrent()) {
+        setReportError(e instanceof Error ? e.message : "Failed to generate report");
+      }
     } finally {
-      setReporting(false);
+      setReportingFor((cur) => (cur === q ? null : cur));
     }
   }
 
@@ -709,6 +732,10 @@ function Index() {
           <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
             {!session ? (
               <SignInGate nextPath={authNext(query)} onSignIn={() => guardSearch(query)} />
+            ) : matches.length === 0 && embedding ? (
+              <div className="surface-card flex items-center justify-center gap-2 p-12 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" /> Searching products…
+              </div>
             ) : matches.length === 0 ? (
               <EmptyResults query={query} />
             ) : (
@@ -1119,6 +1146,7 @@ function Collapsible({
   children,
   className = "",
   defaultOpen = false,
+  alwaysPrint = false,
 }: {
   title: string;
   subtitle?: string;
@@ -1126,6 +1154,8 @@ function Collapsible({
   children: React.ReactNode;
   className?: string;
   defaultOpen?: boolean;
+  /** Include the content when printing even while collapsed on screen. */
+  alwaysPrint?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
@@ -1149,10 +1179,15 @@ function Collapsible({
           }`}
         />
       </button>
-      {open && (
-        <div className="animate-fade-in border-t border-border/70 p-4 sm:p-5">{children}</div>
+      {(open || alwaysPrint) && (
+        <div
+          className={`animate-fade-in border-t border-border/70 p-4 sm:p-5 ${
+            open ? "" : "hidden print:block"
+          }`}
+        >
+          {children}
+        </div>
       )}
-
     </section>
   );
 }
@@ -1298,6 +1333,7 @@ function ClinicalReport({
                   icon={sectionIcon(s.title)}
                   title={s.title}
                   subtitle="Expand to view full list"
+                  alwaysPrint
                 >
                   <Markdown>{s.body.join("\n")}</Markdown>
                 </Collapsible>

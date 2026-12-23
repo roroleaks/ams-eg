@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { endUserSession } from "@/lib/session.functions";
+import { track } from "@/lib/activity";
 import { sessionKey, clearSessionKey } from "@/lib/session";
 
 /** Hard cap for the official auth-provider sign-out call. */
@@ -71,6 +72,8 @@ export function clearAuthTokens(): void {
  * block sign-out. The session key is always cleared locally.
  */
 export function scheduleSessionCleanup(): void {
+  // Recorded before the token is revoked; afterwards nothing can be written.
+  track({ event_type: "user_signed_out" });
   void (async () => {
     const key = sessionKey();
     try {
