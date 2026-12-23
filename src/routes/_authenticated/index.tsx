@@ -476,15 +476,18 @@ function Index() {
     setReportError(null);
     try {
       let lit = literature;
+      let litFailed = litError !== null;
       if (useLiterature && lit.length === 0) {
         try {
-          const { items } = await literatureFn({
+          const { items, error } = await literatureFn({
             data: { query: safeQuery, yearsBack: 5, limit: 25, ingredients: litIngredients },
           });
           lit = items;
+          litFailed = !!error;
           if (isCurrent()) setLiterature(items);
         } catch {
           lit = [];
+          litFailed = true;
         }
       }
       const { markdown } = await reportFn({
@@ -513,7 +516,8 @@ function Index() {
                 })),
             ],
           })),
-          literature: (useLiterature ? lit : []).slice(0, 10).map((l) => ({
+          literatureStatus: !useLiterature ? "off" : litFailed && !lit.length ? "failed" : "ok",
+          literature: (useLiterature ? lit : []).slice(0, 12).map((l) => ({
             title: l.title,
             authors: l.authors,
             journal: l.journal,
@@ -522,6 +526,7 @@ function Index() {
             pmid: l.pmid,
             pmcid: l.pmcid ?? null,
             pubType: l.pubType,
+            scope: l.scope,
           })),
         },
       });
@@ -882,8 +887,12 @@ function Index() {
                   <Collapsible
                     className="mt-8"
                     icon={<BookOpen className="h-4 w-4 text-primary" />}
-                    title={`Recent peer-reviewed literature (${Math.min(literature.length, 12)})`}
-                    subtitle="PubMed · PMC · Europe PMC · last 5 years"
+                    title={`Peer-reviewed literature (${Math.min(literature.length, 12)})`}
+                    subtitle={
+                      literature.every((l) => !l.scope || l.scope === "recent")
+                        ? "PubMed · PMC · Europe PMC · last 5 years"
+                        : "Few recent studies of these ingredients: older or condition-only papers are marked"
+                    }
                   >
                     <ol className="space-y-3">
                       {literature.slice(0, 12).map((l, i) => (
@@ -904,6 +913,13 @@ function Index() {
                                   >
                                     {l.pubType.split(";")[0]}
                                   </Badge>
+                                  {(l.scope === "older" || l.scope === "condition") && (
+                                    <Badge variant="outline" className="rounded-full text-[10px]">
+                                      {l.scope === "older"
+                                        ? "Older study"
+                                        : "About the condition, not the product"}
+                                    </Badge>
+                                  )}
                                   <span className="text-[11px] text-muted-foreground">
                                     {l.publicationDate || l.year}
                                   </span>

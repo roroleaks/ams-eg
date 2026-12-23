@@ -1,3 +1,12 @@
+import { getLovableApiKey } from "@/lib/lovable-api-key";
+import { complaintPhrases } from "@/lib/complaint-phrases";
+import {
+  literatureSections,
+  withLiterature,
+  type LiteratureScope,
+  type LiteratureStatus,
+} from "@/lib/report-references";
+
 export interface ReportProduct {
   name: string;
   matchedIndications: string[];
@@ -19,15 +28,15 @@ export interface ReportLiterature {
   pmid: string | null;
   pmcid?: string | null;
   pubType: string;
+  scope?: LiteratureScope;
 }
 
 export interface ReportInput {
   complaint: string;
   products: ReportProduct[];
   literature?: ReportLiterature[];
+  literatureStatus?: LiteratureStatus;
 }
-
-import { getLovableApiKey } from "@/lib/lovable-api-key";
 
 /** Builds the Clinical Product Report markdown via the Lovable AI gateway. */
 export async function generateProductReport(data: ReportInput): Promise<string> {
@@ -70,27 +79,19 @@ ${ev || "(no indexed passages)"}`;
 
   const litContext = (data.literature ?? [])
     .map((l) => {
-      const links = [
-        l.pmid ? `PubMed https://pubmed.ncbi.nlm.nih.gov/${l.pmid}/` : null,
-        l.pmcid ? `PMC https://pmc.ncbi.nlm.nih.gov/articles/${l.pmcid}/` : null,
-        l.doi ? `Publisher https://doi.org/${l.doi}` : null,
-        l.doi ? `CrossRef https://search.crossref.org/?q=${encodeURIComponent(l.doi)}` : null,
-        l.doi ? `OpenAlex https://openalex.org/works?filter=doi:${encodeURIComponent(l.doi)}` : null,
-      ]
-        .filter(Boolean)
-        .join(" | ");
-      return `"${l.title}" — ${l.authors}. ${l.journal}. ${l.year}. ${l.pubType}\nLINKS: ${links || "(none)"}`;
+      const mark =
+        l.scope === "condition" ? "CONDITION ONLY: " : l.scope === "older" ? "OLDER: " : "";
+      return `${mark}"${l.title}" — ${l.authors.slice(0, 300)}. ${l.journal}. ${l.year}. ${l.pubType}`;
     })
     .join("\n\n");
-
-  const haveL = (data.literature?.length ?? 0) > 0;
 
   const system = `You are a senior clinical pharmacologist writing a formal "Clinical Product Report" that helps a physician choose an America Medic & Science (AMS) product for one specific patient complaint.
 
 ABSOLUTE RULES:
 - NEVER show retrieval identifiers: no (G1), [R2], "Source 3", "Chunk", "Passage", "Similarity", "Vector Score", or any internal metadata.
-- NEVER print raw DOI strings anywhere. DOIs may only appear as clickable https://doi.org/... hyperlinks inside "Useful Links".
-- URLs appear ONLY in the "Useful Links" section.
+- NEVER print URLs, links or DOI strings anywhere. The application adds the literature list and links itself.
+- Papers marked CONDITION ONLY are background about the complaint. Never present them as evidence for a product, and never cite them under "Recent peer-reviewed literature". If a product has no other paper, omit that bullet.
+- Papers marked OLDER must be described as older studies, with their year.
 - Each product appears exactly ONCE in the whole report. Merge everything known about it into that single entry.
 - Never repeat the same sentence or fact in two sections.
 - Ground every clinical statement in the supplied evidence; never invent studies, authors, dosages, or findings. If active ingredients are not stated in the evidence, write "Not specified in the indexed documents".
@@ -136,16 +137,7 @@ pp. [page numbers].
 
 Deduplicate identical documents by merging page ranges. No URLs, no DOIs.
 
-### Recent Literature
-${haveL ? `Numbered Vancouver-style entries without DOI or URL:\n\n1. Authors. Title. Journal. Year.` : `*None.*`}
-
-## Useful Links
-${haveL
-  ? `Present as a Markdown bullet list. Each bullet on its own line begins with the study's short title, followed by clickable Markdown links using ONLY the links supplied in that study's LINKS field (labels: PubMed, PMC, Publisher, CrossRef, OpenAlex). Invent no URLs. This is the ONLY section allowed to contain URLs.
-
-Example:
-- Short title: [PubMed](url) · [PMC](url) · [Publisher](url)`
-  : `*No external links available.*`}
+Stop after the indexed documents. Do not write a literature list or a links section.
 
 ---
 
@@ -179,7 +171,14 @@ ${litContext || "(none provided)"}`;
     throw new Error(`report ${res.status}: ${t.slice(0, 300)}`);
   }
   const j = (await res.json()) as { choices: { message: { content: string } }[] };
-  return (j.choices[0]?.message?.content ?? "")
+  const written = (j.choices[0]?.message?.content ?? "")
     .replace(/\(?\s*(?:doi|DOI)\s*:\s*10\.[^\s)\]]+\s*\)?/g, "")
-    .replace(/[ \t]{2,}/g, " ");
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+  if (!written) throw new Error("The AI service returned an empty report. Please try again.");
+  const phrases = complaintPhrases(data.complaint);
+  return withLiterature(
+    written,
+    literatureSections(data.literature ?? [], phrases[1] ?? data.complaint, data.literatureStatus),
+  );
 }

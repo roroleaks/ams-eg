@@ -18,7 +18,7 @@ export function mentions(text: string, phrase: string): boolean {
 }
 
 const NOTICE = /\b(retract(?:ed|ion)|erratum|corrigendum|expression of concern|author'?s? reply|study protocol|protocol for)\b|^(?:correction|comment|letter|reply)\b/i;
-const PRECLINICAL = /\b(mice|mouse|murine|rats?|rodents?|zebrafish|rabbits?|chickens?|roosters?|poultry|broilers?|heifers?|bovine|porcine|livestock|cell lines?|cell culture|granulosa cells|animal model|in vitro study|in vitro experiment)\b/i;
+const PRECLINICAL = /\b(mice|mouse|murine|rats?|rodents?|zebrafish|rabbits?|chickens?|roosters?|poultry|broilers?|heifers?|bovine|porcine|ovine|sheep|ewes?|lambs|goats?|piglets?|sows|cattle|dairy cows|mares|hamsters?|livestock|cell lines?|cell culture|granulosa cells|animal model|in vitro study|in vitro experiment)\b/i;
 const SYSTEMATIC = /\b(systematic (?:review|literature review)|meta[ -]analys(?:is|es)|practice guideline|consensus statement)\b/i;
 const TRIAL = /\b(randomi[sz]ed(?: controlled)? (?:clinical )?(?:trial|study)|randomi[sz]ed[ ,\w-]{0,50}(?:placebo|double[ -]blind|controlled)|placebo[ -]controlled|double[ -]blind)\b/i;
 
@@ -55,6 +55,38 @@ export function qualifiesEvidence(i: EvidenceCandidate, phrases: string[], core:
   const sentences = i.abstract.split(/(?<=[.!?])\s+|\n/);
   return sentences.some(s => topic(s) && ingredients.some(t => mentions(s, t))) ||
     (topic(i.title) && ingredients.some(t => mentions(i.title, t)));
+}
+
+/**
+ * A trial, systematic review or guideline about the complaint itself. It says nothing
+ * about a product's ingredients and must always be labelled that way.
+ */
+export function qualifiesConditionEvidence(i: EvidenceCandidate, phrases: string[], core: string[], from: number, to: number): boolean {
+  const year = Number(i.year);
+  if (!/^\d{4}$/.test(i.year) || year < from || year > to || i.abstract.length <= 50) return false;
+  if (!i.doi && !i.pmid && !i.pmcid) return false;
+  if (evidenceTier(i) > 2) return false;
+  const topic = (text: string) => phrases.some(p => mentions(text, p)) || (core.length > 0 && core.every(t => mentions(text, t)));
+  return topic(i.title) && topic(i.abstract);
+}
+
+/** False when a complaint needs a setting (e.g. male fertility) that the paper never mentions. */
+export function inContext(i: { title: string; abstract: string }, context: string[] | null): boolean {
+  return !context || context.some(t => mentions(`${i.title} . ${i.abstract}`, t));
+}
+
+const NUTRITIONAL = /\b(supplement\w*|vitamins?|nutrition\w*|nutraceuticals?|antioxidants?|herbal|phytotherap\w*|probiotics?|diet\w*)\b/i;
+const CLINICAL = /\b(treat\w*|therap\w*|manag\w*|guidelines?|efficacy|effective\w*|intervention\w*|prevent\w*|improv\w*|randomi[sz]ed)\b/i;
+
+/** The condition papers most useful for choosing treatment; never surveys, imaging or methods. */
+export function selectConditionEvidence<T extends EvidenceCandidate>(list: T[], phrases: string[], core: string[], from: number, to: number, limit = 5): T[] {
+  const rank = (i: T) => NUTRITIONAL.test(i.title) ? 0 : CLINICAL.test(i.title) ? 1 : 2;
+  // Loose words ("breast" + "density") are trusted only when no known wording exists.
+  const words = phrases.length > 1 ? [] : core;
+  return list
+    .filter(i => rank(i) < 2 && qualifiesConditionEvidence(i, phrases, words, from, to))
+    .sort((a, b) => rank(a) - rank(b) || evidenceTier(a) - evidenceTier(b) || Number(b.year) - Number(a.year))
+    .slice(0, limit);
 }
 
 export function dedupeEvidenceRaw(list: Record<string, unknown>[]): Record<string, unknown>[] {
