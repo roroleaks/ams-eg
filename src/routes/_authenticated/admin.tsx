@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -136,12 +137,12 @@ function AdminPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b bg-card">
-        <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+      <header className="brand-header">
+        <div className="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <img src="/ams-logo.png" alt="AMS" className="h-8 w-8" />
+            <BrandLogo />
             <div>
-              <h1 className="text-lg font-semibold">Admin Dashboard</h1>
+              <h1 className="text-lg font-semibold tracking-tight text-brand-blue">Admin Dashboard</h1>
               <p className="text-xs text-muted-foreground">AMS Clinical Reference</p>
             </div>
           </div>
@@ -165,7 +166,7 @@ function AdminPage() {
           </div>
         )}
         <Tabs defaultValue="overview">
-          <TabsList className="mb-6">
+          <TabsList className="mb-6 h-auto flex-wrap justify-start">
             <TabsTrigger value="overview">
               <LayoutDashboard className="h-4 w-4 mr-1" /> Overview
             </TabsTrigger>
@@ -1115,13 +1116,9 @@ function RegisteredUsersTab() {
                   <TableRow key={u.id}>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        {u.avatar_url ? (
-                          <img src={u.avatar_url} alt="" className="h-7 w-7 rounded-full object-cover" />
-                        ) : (
-                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-xs">
-                            {(u.full_name ?? u.email ?? "?").slice(0, 1).toUpperCase()}
-                          </div>
-                        )}
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">
+                          {(u.full_name ?? u.email ?? "?").slice(0, 1).toUpperCase()}
+                        </div>
                         <span className="text-sm">
                           {u.display_name ?? u.full_name ?? "—"}
                           {u.roles.includes("admin") && (

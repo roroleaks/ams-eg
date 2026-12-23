@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, ExternalLink, Pill } from "lucide-react";
 import { PRODUCT_DB, complaintsFor } from "@/data/complaints";
@@ -31,28 +32,25 @@ export const Route = createFileRoute("/_authenticated/products")({
 function ProductsPage() {
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
-          <Link to="/">
-            <Button variant="ghost" size="sm" className="rounded-full">
-              <ArrowLeft className="h-4 w-4 sm:mr-1" />
-              <span className="hidden sm:inline">Back to advisor</span>
-            </Button>
-          </Link>
-          <img
-            src="/ams-wordmark.png"
-            alt="America Medic & Science"
-            className="h-7 w-auto object-contain sm:h-8"
-          />
-          <span className="hidden h-6 w-px bg-border sm:block" />
+      <header className="brand-header sticky top-0 z-40">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 sm:px-6">
+          <BrandLogo />
+          <span className="hidden h-10 w-px bg-border sm:block" />
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold tracking-tight sm:text-base">
+            <h1 className="truncate text-base font-semibold tracking-tight text-brand-blue sm:text-lg">
               AMS Products
             </h1>
             <p className="truncate text-xs text-muted-foreground">
               Photos, active ingredients and indications
             </p>
           </div>
+          <Link to="/" className="ml-auto shrink-0">
+            <Button variant="outline" size="sm" className="rounded-full">
+              <ArrowLeft className="h-4 w-4 sm:mr-1" />
+              <span className="hidden sm:inline">Back to advisor</span>
+              <span className="sr-only sm:hidden">Back to advisor</span>
+            </Button>
+          </Link>
         </div>
       </header>
 
@@ -67,7 +65,7 @@ function ProductsPage() {
                 key={product.name}
                 className="flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm transition-shadow hover:shadow-md"
               >
-                <div className="flex items-center justify-center bg-muted/40 p-6">
+                <div className="flex items-center justify-center bg-gradient-surface p-6">
                   {image ? (
                     <img
                       src={image}
@@ -81,7 +79,7 @@ function ProductsPage() {
                 </div>
 
                 <div className="flex flex-1 flex-col gap-4 p-5">
-                  <h2 className="text-lg font-semibold tracking-tight text-foreground">
+                  <h2 className="text-lg font-semibold tracking-tight text-brand-blue">
                     {product.name}
                   </h2>
 

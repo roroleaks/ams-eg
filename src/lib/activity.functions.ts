@@ -224,7 +224,7 @@ export const userActivityProfile = createServerFn({ method: "POST" })
     await requireViewer(context);
     const { data: profile } = await context.supabase
       .from("profiles")
-      .select("id, full_name, email, avatar_url, created_at, last_login_at, search_count, report_count")
+      .select("id, full_name, email, created_at, last_login_at, search_count, report_count")
       .eq("id", data.user_id)
       .maybeSingle();
     const { data: roles } = await context.supabase

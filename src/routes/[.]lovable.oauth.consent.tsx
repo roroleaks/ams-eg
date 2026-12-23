@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -100,7 +101,7 @@ function Consent() {
     <main className="min-h-screen bg-background flex items-center justify-center px-4 py-12">
       <Card className="w-full max-w-md p-8">
         <div className="flex items-center gap-3 mb-6">
-          <img src="/ams-logo.png" alt="AMS" className="h-10 w-10" />
+          <BrandLogo />
           <div>
             <h1 className="text-lg font-semibold">Connect {clientName} to AMS</h1>
             <p className="text-sm text-muted-foreground">

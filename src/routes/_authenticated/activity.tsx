@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -94,12 +95,12 @@ function MyActivity() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b border-border/70 bg-card/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <header className="brand-header sticky top-0 z-30">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <img src="/ams-wordmark.png" alt="America Medic & Science" className="h-8 w-auto" />
+            <BrandLogo />
             <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold tracking-tight">My Activity</h1>
+              <h1 className="truncate text-lg font-semibold tracking-tight text-brand-blue">My Activity</h1>
               <p className="truncate text-xs text-muted-foreground">
                 Your searches, favourites and reports
               </p>

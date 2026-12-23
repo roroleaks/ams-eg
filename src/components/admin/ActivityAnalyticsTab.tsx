@@ -149,9 +149,9 @@ export function ActivityAnalyticsTab() {
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                   <Tooltip />
                   <Legend />
-                  <Line type="monotone" dataKey="searches" stroke="hsl(var(--primary))" dot={false} />
-                  <Line type="monotone" dataKey="views" stroke="#0ea5e9" dot={false} />
-                  <Line type="monotone" dataKey="reports" stroke="#10b981" dot={false} />
+                  <Line type="monotone" dataKey="searches" stroke="var(--chart-1)" dot={false} />
+                  <Line type="monotone" dataKey="views" stroke="var(--chart-3)" dot={false} />
+                  <Line type="monotone" dataKey="reports" stroke="var(--chart-2)" dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -362,7 +362,7 @@ function ChartCard({ title, data }: { title: string; data: { label: string; coun
               <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
               <YAxis type="category" dataKey="label" width={130} tick={{ fontSize: 11 }} />
               <Tooltip />
-              <Bar dataKey="count" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
+              <Bar dataKey="count" fill="var(--chart-1)" radius={[0, 4, 4, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

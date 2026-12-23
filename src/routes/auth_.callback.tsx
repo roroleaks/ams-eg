@@ -1,3 +1,4 @@
+import { AuthLayout } from "@/components/auth-layout";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -135,14 +136,9 @@ function AuthCallback() {
 
   if (errorMessage) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-        <Card className="w-full max-w-md p-8 text-center">
-          <img
-            src="/ams-logo.png"
-            alt="America Medic &amp; Science"
-            className="mx-auto h-16 w-16 rounded-2xl object-contain bg-white p-1.5 ring-1 ring-border shadow-sm"
-          />
-          <h1 className="mt-4 text-lg font-semibold text-foreground">
+      <AuthLayout>
+        <Card className="w-full p-6 shadow-[var(--shadow-card)] sm:p-8">
+          <h1 className="text-lg font-semibold text-brand-blue">
             This sign-in link could not be completed
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">{errorMessage}</p>
@@ -159,7 +155,7 @@ function AuthCallback() {
             </Button>
           </div>
         </Card>
-      </div>
+      </AuthLayout>
     );
   }
 

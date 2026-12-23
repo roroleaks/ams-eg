@@ -1,3 +1,4 @@
+import { AuthLayout } from "@/components/auth-layout";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -94,15 +95,10 @@ function AuthPage() {
   // Already signed in — show account options
   if (status === "authenticated" && user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-        <Card className="w-full max-w-md p-8">
-          <div className="mb-6 text-center">
-            <img
-              src="/ams-logo.png"
-              alt="America Medic &amp; Science"
-              className="mx-auto h-16 w-16 rounded-2xl object-contain bg-white p-1.5 ring-1 ring-border shadow-sm"
-            />
-            <h1 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
+      <AuthLayout>
+        <Card className="w-full p-6 shadow-[var(--shadow-card)] sm:p-8">
+          <div className="mb-6">
+            <h1 className="text-xl font-semibold tracking-tight text-brand-blue">
               AMS Clinical Reference
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -157,20 +153,15 @@ function AuthPage() {
             Your information is not sold or shared.
           </p>
         </Card>
-      </div>
+      </AuthLayout>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-      <Card className="w-full max-w-md p-8">
-        <div className="mb-6 text-center">
-          <img
-            src="/ams-logo.png"
-            alt="America Medic &amp; Science"
-            className="mx-auto h-16 w-16 rounded-2xl object-contain bg-white p-1.5 ring-1 ring-border shadow-sm"
-          />
-          <h1 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
+    <AuthLayout>
+      <Card className="w-full p-6 shadow-[var(--shadow-card)] sm:p-8">
+        <div className="mb-6">
+          <h1 className="text-xl font-semibold tracking-tight text-brand-blue">
             AMS Clinical Reference
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -226,6 +217,6 @@ function AuthPage() {
           Your information is not sold or shared.
         </p>
       </Card>
-    </div>
+    </AuthLayout>
   );
 }

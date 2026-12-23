@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -164,7 +165,7 @@ function Index() {
   const { status, user, signInCount, signingOut, signOut } = useAuth();
   const authLoading = status === "loading";
   const session = useMemo(
-    () => (user ? { email: user.email ?? undefined, name: user.name, avatar: user.avatar } : null),
+    () => (user ? { email: user.email ?? undefined, name: user.name } : null),
     [user],
   );
   const [isAdmin, setIsAdmin] = useState(false);
@@ -578,21 +579,17 @@ function Index() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b border-border/70 bg-card/85 backdrop-blur-md print:hidden">
-        <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:px-6">
+      <header className="brand-header sticky top-0 z-30 print:hidden">
+        <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 sm:px-6">
           <button
             type="button"
             onClick={() => setQuery("")}
             className="flex min-w-0 items-center gap-3 text-left"
           >
-            <img
-              src="/ams-wordmark.png"
-              alt="America Medic & Science"
-              className="h-8 w-auto shrink-0 object-contain sm:h-9"
-            />
-            <span className="hidden h-7 w-px shrink-0 bg-border sm:block" />
-            <span className="hidden min-w-0 sm:block">
-              <span className="block truncate text-sm font-semibold tracking-tight text-foreground">
+            <BrandLogo className="sm:h-20" />
+            <span className="hidden h-10 w-px shrink-0 bg-border lg:block" />
+            <span className="hidden min-w-0 lg:block">
+              <span className="block truncate text-base font-semibold tracking-tight text-brand-blue">
                 AMS Product Advisor
               </span>
               <span className="block truncate text-xs text-muted-foreground">
@@ -629,14 +626,6 @@ function Index() {
                     Dashboard
                   </Button>
                 </Link>
-                {session.avatar ? (
-                  <img
-                    src={session.avatar}
-                    alt={session.name ?? session.email ?? "Account"}
-                    title={session.email}
-                    className="h-8 w-8 rounded-full object-cover ring-1 ring-border"
-                  />
-                ) : null}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -670,14 +659,10 @@ function Index() {
       </header>
 
       {!hasQuery ? (
-        <main className="mx-auto max-w-5xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16">
+        <div className="brand-backdrop">
+        <main className="mx-auto max-w-5xl px-4 pb-24 pt-10 sm:px-6 sm:pt-14">
           <section className="animate-fade-in text-center">
-            <img
-              src="/ams-wordmark.png"
-              alt="America Medic & Science"
-              className="mx-auto h-16 w-auto object-contain sm:h-20"
-            />
-            <h1 className="mt-7 text-3xl font-semibold tracking-tight text-foreground sm:text-[2.6rem] sm:leading-tight">
+            <h1 className="text-3xl font-bold tracking-tight text-brand-blue sm:text-[2.6rem] sm:leading-tight">
               AMS Product Advisor
             </h1>
             <p className="mx-auto mt-3 max-w-2xl text-base leading-relaxed text-muted-foreground">
@@ -721,7 +706,9 @@ function Index() {
                   style={{ animationDelay: `${i * 35}ms` }}
                   className="surface-card hover-lift animate-fade-in group p-4 text-left hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Activity className="h-4 w-4 text-primary transition-transform group-hover:scale-110" />
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                    <Activity className="h-4 w-4" />
+                  </span>
                   <p className="mt-3 text-sm font-semibold leading-snug text-foreground">
                     {s.label}
                   </p>
@@ -749,6 +736,7 @@ function Index() {
             </div>
           </section>
         </main>
+        </div>
       ) : (
         <>
           <div className="border-b border-border/70 bg-card/60 print:hidden">
@@ -1388,7 +1376,7 @@ function ClinicalReport({
         </div>
 
         <div className="mb-4 hidden items-center gap-3 border-b pb-3 print:flex">
-          <img src="/ams-wordmark.png" alt="America Medic & Science" className="h-10 w-auto" />
+          <BrandLogo className="h-20 sm:h-20" />
         </div>
 
         <div className="space-y-3 bg-muted/30 p-3 sm:space-y-4 sm:p-6 print:bg-white print:p-0">
@@ -1543,7 +1531,7 @@ function ProductCard({
       style={{ animationDelay: `${Math.min(index, 6) * 45}ms` }}
       className="surface-card hover-lift animate-fade-in flex flex-col overflow-hidden hover:border-primary/30"
     >
-      <div className="flex gap-3 border-b border-border/70 bg-[var(--gradient-surface)] p-4 sm:gap-4 sm:p-5">
+      <div className="flex gap-3 border-b border-border/70 bg-gradient-surface p-4 sm:gap-4 sm:p-5">
         {img && (
           <div className="grid h-20 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-card p-1.5 ring-1 ring-border sm:h-24 sm:w-20">
             <img

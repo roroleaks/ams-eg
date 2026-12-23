@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -76,12 +77,12 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b border-border bg-card">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-6 py-4">
+      <header className="brand-header">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <div className="flex items-center gap-3">
-            <img src="/ams-wordmark.png" alt="America Medic & Science" className="h-9 w-auto" />
+            <BrandLogo />
             <div>
-              <h1 className="text-lg font-semibold">My Dashboard</h1>
+              <h1 className="text-lg font-semibold tracking-tight text-brand-blue">My Dashboard</h1>
               <p className="text-xs text-muted-foreground">Saved searches, reports & favourites</p>
             </div>
           </div>
@@ -100,13 +101,9 @@ function Dashboard() {
 
       <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
         <Card className="flex flex-wrap items-center gap-4 p-5">
-          {p?.avatar_url ? (
-            <img src={p.avatar_url} alt="" className="h-14 w-14 rounded-full object-cover" />
-          ) : (
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-muted text-lg font-semibold">
-              {(p?.full_name ?? p?.email ?? "?").slice(0, 1).toUpperCase()}
-            </div>
-          )}
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary">
+            {(p?.full_name ?? p?.email ?? "?").slice(0, 1).toUpperCase()}
+          </div>
           <div className="min-w-[180px] flex-1">
             <p className="font-semibold">{p?.full_name ?? "Registered user"}</p>
             <p className="text-sm text-muted-foreground">{p?.email}</p>
