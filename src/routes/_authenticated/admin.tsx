@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollText } from "lucide-react";
 import { ActivityAnalyticsTab } from "@/components/admin/ActivityAnalyticsTab";
 import { AuditLogTab } from "@/components/admin/AuditLogTab";
+import { DeleteUserDialog } from "@/components/admin/DeleteUserDialog";
 import {
   Table,
   TableBody,
@@ -541,36 +542,46 @@ function UsersTab() {
   const delFn = useServerFn(deleteUser);
   const { data, isLoading } = useQuery({ queryKey: ["admin-users"], queryFn: () => listFn() });
   const [editingUser, setEditingUser] = useState<any | null>(null);
+  const [deletingUser, setDeletingUser] = useState<any | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  /** Runs an account change, shows why it failed, and reloads the real state. */
+  async function apply(change: () => Promise<unknown>) {
+    setActionError(null);
+    try {
+      await change();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "The change could not be saved");
+    }
+    qc.invalidateQueries({ queryKey: ["admin-users"] });
+    qc.invalidateQueries({ queryKey: ["registered-users"] });
+  }
 
   async function toggleAdmin(u: any) {
     const isAdmin = u.roles.includes("admin");
-    await roleFn({ data: { user_id: u.id, role: "admin", grant: !isAdmin } });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
+    await apply(() => roleFn({ data: { user_id: u.id, role: "admin", grant: !isAdmin } }));
   }
 
   async function toggleCoAdmin(u: any) {
     const has = u.roles.includes("co_admin");
-    await roleFn({ data: { user_id: u.id, role: "co_admin", grant: !has } });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
-  }
-
-  async function onDelete(u: any) {
-    if (!confirm(`Delete user ${u.email}? This cannot be undone.`)) return;
-    await delFn({ data: { user_id: u.id } });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
+    await apply(() => roleFn({ data: { user_id: u.id, role: "co_admin", grant: !has } }));
   }
 
   async function onSuspend(u: any, status: "active" | "suspended") {
     if (!confirm(`Set account ${u.email} to "${status}"? They will be blocked from signing in immediately.`))
       return;
-    await statusFn({ data: { user_id: u.id, status } });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
+    await apply(() => statusFn({ data: { user_id: u.id, status } }));
   }
 
   return (
     <Card>
       <div className="p-4 border-b">
         <h2 className="font-semibold">Users ({data?.users.length ?? 0})</h2>
+        {actionError && (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            {actionError}
+          </p>
+        )}
       </div>
       {isLoading ? (
         <div className="p-8 text-center text-muted-foreground">Loading…</div>
@@ -661,7 +672,8 @@ function UsersTab() {
                       size="sm"
                       variant="ghost"
                       className="text-destructive"
-                      onClick={() => onDelete(u)}
+                      onClick={() => setDeletingUser(u)}
+                      title="Delete this user permanently"
                     >
                       <Trash2 className="h-3 w-3" />
                     </Button>
@@ -672,6 +684,16 @@ function UsersTab() {
           </TableBody>
         </Table>
       )}
+      <DeleteUserDialog
+        user={deletingUser}
+        onClose={() => setDeletingUser(null)}
+        onDelete={async (id) => {
+          await delFn({ data: { user_id: id } });
+          qc.invalidateQueries({ queryKey: ["admin-users"] });
+          qc.invalidateQueries({ queryKey: ["registered-users"] });
+          qc.invalidateQueries({ queryKey: ["user-analytics"] });
+        }}
+      />
       <PermissionsDialog
         user={editingUser}
         onClose={() => setEditingUser(null)}
@@ -981,6 +1003,8 @@ function RegisteredUsersTab() {
   });
   const stats = useQuery({ queryKey: ["user-analytics"], queryFn: () => statsFn() });
 
+  const [actionError, setActionError] = useState<string | null>(null);
+
   async function download() {
     const { csv, filename } = await exportFn();
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -995,7 +1019,12 @@ function RegisteredUsersTab() {
     const next = u.status === "suspended" ? "active" : "suspended";
     const action = next === "suspended" ? "suspend" : "reactivate";
     if (!confirm(`${action[0].toUpperCase() + action.slice(1)} account ${u.email}?`)) return;
-    await statusFn({ data: { user_id: u.id, status: next } });
+    setActionError(null);
+    try {
+      await statusFn({ data: { user_id: u.id, status: next } });
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "The change could not be saved");
+    }
     qc.invalidateQueries({ queryKey: ["registered-users"] });
     qc.invalidateQueries({ queryKey: ["user-analytics"] });
   }
@@ -1004,6 +1033,11 @@ function RegisteredUsersTab() {
 
   return (
     <div className="space-y-6">
+      {actionError && (
+        <p role="alert" className="text-sm text-destructive">
+          {actionError}
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Stat label="Registered users" value={s?.totalRegistered ?? "—"} />
         <Stat label="Active accounts" value={s?.activeRegistered ?? "—"} />

@@ -303,8 +303,16 @@ export function ActivityAnalyticsTab() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => purge.mutate()}
-                disabled={purge.isPending}
+                onClick={() => {
+                  const keep = retention.data?.days ?? 90;
+                  if (
+                    confirm(
+                      `Permanently remove every user's ordinary activity older than ${keep} days? This cannot be undone.`,
+                    )
+                  )
+                    purge.mutate();
+                }}
+                disabled={purge.isPending || saveRetention.isPending || !retention.data}
               >
                 {purge.isPending ? (
                   <Loader2 className="mr-1 h-4 w-4 animate-spin" />
@@ -313,6 +321,11 @@ export function ActivityAnalyticsTab() {
                 )}
                 Apply retention now
               </Button>
+              {purge.error && (
+                <span role="alert" className="text-xs text-destructive">
+                  {purge.error.message}
+                </span>
+              )}
               {purge.data && (
                 <span className="text-xs text-muted-foreground">
                   Removed {purge.data.removed} records older than {purge.data.days} days.

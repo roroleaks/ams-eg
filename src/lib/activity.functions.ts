@@ -297,12 +297,23 @@ export const purgeActivity = createServerFn({ method: "POST" })
       .eq("key", "activity_retention_days")
       .maybeSingle();
     const days = Number(setting?.value ?? 90);
-    const { data, error } = await context.supabase
+    // An unreadable setting must never widen what gets deleted.
+    if (!(RETENTION_OPTIONS as readonly number[]).includes(days)) {
+      throw new Error("Choose a retention period first");
+    }
+    // An exact count: returned rows would be capped by the database's row limit.
+    const { count, error } = await context.supabase
       .from("activity_events")
-      .delete()
+      .delete({ count: "exact" })
       .eq("immutable", false)
-      .lt("created_at", since(days))
-      .select("id");
+      .lt("created_at", since(days));
     if (error) throw new Error(error.message);
-    return { removed: data?.length ?? 0, days };
+    const removed = count ?? 0;
+    const { error: auditError } = await context.supabase.from("admin_audit_logs").insert({
+      admin_id: context.userId,
+      action: "activity_purged",
+      details: { days, removed },
+    });
+    if (auditError) console.error("admin audit write failed", auditError.message);
+    return { removed, days };
   });
