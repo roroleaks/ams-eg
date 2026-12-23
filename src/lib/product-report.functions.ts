@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireActiveUser } from "@/lib/active-user";
+import { clinicalText } from "@/lib/clinical-text";
 
 const ProductSchema = z.object({
   name: z.string(),
@@ -46,7 +47,11 @@ export const summarizeProductReport = createServerFn({ method: "POST" })
     enforceRateLimit(clientKey("report", context.userId), 30, 10 * 60_000);
 
     const { generateProductReport } = await import("@/lib/product-report.server");
-    const markdown = await generateProductReport(data);
+    // The report is stored and the complaint goes to the AI service: clinical terms only.
+    const markdown = await generateProductReport({
+      ...data,
+      complaint: clinicalText(data.complaint) || "Unspecified complaint",
+    });
     return { markdown };
   });
 

@@ -22,6 +22,13 @@
       "when": 1798074000000,
       "tag": "0002_admin_delete_and_purge",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798077600000,
+      "tag": "0003_search_uploaded_documents",
+      "breakpoints": true
     }
   ]
 }

@@ -48,6 +48,10 @@ import {
 } from "@/lib/profile.functions";
 import { track, startNewSession } from "@/lib/activity";
 import { normalizeComplaint } from "@/lib/activity-privacy";
+import { clinicalText, UNRECOGNISED_SEARCH } from "@/lib/clinical-text";
+import { searchUploadedDocuments } from "@/lib/uploaded-docs.functions";
+import type { UploadedPassage } from "@/lib/uploaded-docs.server";
+import { UploadedPassages } from "@/components/UploadedPassages";
 import { isAdmin as isAdminFn } from "@/lib/admin.functions";
 import { useSessionTracker } from "@/lib/session";
 import { AuthGate, useAuthGate } from "@/components/auth-gate";
@@ -129,6 +133,12 @@ function Index() {
   const reportFn = useServerFn(summarizeProductReport);
   const literatureFn = useServerFn(searchLiterature);
   const logFn = useServerFn(logSearch);
+  const uploadsFn = useServerFn(searchUploadedDocuments);
+  const [uploads, setUploads] = useState<{ q: string; items: UploadedPassage[]; failed: boolean }>({
+    q: "",
+    items: [],
+    failed: false,
+  });
   const isAdminServer = useServerFn(isAdminFn);
   const touchProfileFn = useServerFn(touchProfile);
   const saveHistoryFn = useServerFn(saveSearchHistory);
@@ -165,7 +175,7 @@ function Index() {
 
   const runComplaint = (q: string) => {
     setQuery(q);
-    track({ event_type: "complaint_shortcut_selected", complaint_raw: q });
+    track({ event_type: "complaint_shortcut_selected", complaint_raw: clinicalText(q) });
   };
 
   /** Reusable guard: run a complaint immediately, or open sign-in and resume it. */
@@ -278,6 +288,27 @@ function Index() {
   }, [deferredQuery, embedded, ready]);
   /** Vector for the text currently in the box, or null while it is pending. */
   const qVec = embedded?.q === query.trim() ? embedded.vec : null;
+  /**
+   * The clinical part of the search: the only form that is stored or sent to
+   * literature sites. A search matched by meaning alone uses its top indication.
+   */
+  const topIndication = matches[0]?.matchedIndications?.[0] ?? "";
+  const safeQuery = useMemo(() => clinicalText(query) || topIndication, [query, topIndication]);
+
+  // PDFs uploaded in Admin. Shown separately; never influences product ranking.
+  useEffect(() => {
+    const q = query.trim();
+    if (!session || !safeQuery || embedding || embedded?.q !== q) return;
+    let live = true;
+    uploadsFn({ data: { query: safeQuery, vec: embedded.vec ? Array.from(embedded.vec) : null } })
+      .then(({ passages }) => live && setUploads({ q, items: passages, failed: false }))
+      .catch(() => live && setUploads({ q, items: [], failed: true }));
+    return () => {
+      live = false;
+    };
+  }, [query, safeQuery, embedding, embedded, session, uploadsFn]);
+  // Passages found for another complaint are never shown under this one.
+  const currentUploads = uploads.q === query.trim() ? uploads : null;
 
 
   // A single, ordered view of the page's current background work. Products
@@ -312,7 +343,7 @@ function Index() {
   // even in the worst case.
   useEffect(() => {
     const q = query.trim();
-    if (!q || !useLiterature || !session || matches.length === 0) {
+    if (!q || !safeQuery || !useLiterature || !session || matches.length === 0) {
       setLiterature([]);
       setLitError(null);
       setLitLoading(false);
@@ -328,7 +359,9 @@ function Index() {
     setLitLoading(true);
     setLitError(null);
     const handle = setTimeout(() => {
-      literatureFn({ data: { query: q, yearsBack: 5, limit: 25, ingredients: litIngredients } })
+      literatureFn({
+        data: { query: safeQuery, yearsBack: 5, limit: 25, ingredients: litIngredients },
+      })
         .then(({ items, error }) => {
           if (cancelled) return;
           litSettledRef.current = true;
@@ -361,7 +394,7 @@ function Index() {
       clearTimeout(handle);
       clearTimeout(watchdog);
     };
-  }, [query, useLiterature, matches.length, session, literatureFn, litIngredients]);
+  }, [query, safeQuery, useLiterature, matches.length, session, literatureFn, litIngredients]);
 
   // Analytics (registered users only) + persistent search history
   useEffect(() => {
@@ -374,31 +407,32 @@ function Index() {
       lastLoggedRef.current = q;
       logFn({
         data: {
-          query: q,
+          query: safeQuery || UNRECOGNISED_SEARCH,
           result_count: matches.length,
           mode: qVec ? "hybrid" : "keyword",
         },
       }).catch(() => {});
       // Governance/analytics only — never influences ranking or recommendations.
-      const complaint = normalizeComplaint(q, matches[0]?.matchedIndications?.[0] ?? null);
+      const complaint = normalizeComplaint(safeQuery, topIndication);
       track({ event_type: "search_performed", complaint_id: complaint, result_count: matches.length });
       if (matches.length === 0) {
         track({ event_type: "search_no_result", complaint_id: complaint, result_count: 0 });
       }
+      if (!safeQuery) return;
       saveHistoryFn({
         data: {
-          query: q,
+          query: safeQuery,
           products: matches.map((m) => m.product),
           result_count: matches.length,
         },
       })
         .then(({ id }) => {
-          historyIdsRef.current.set(q, id);
+          if (id) historyIdsRef.current.set(q, id);
         })
         .catch(() => {});
     }, 1200);
     return () => clearTimeout(handle);
-  }, [query, matches, qVec, embedding, logFn, session, saveHistoryFn]);
+  }, [query, safeQuery, topIndication, matches, qVec, embedding, logFn, session, saveHistoryFn]);
 
   async function onToggleFavorite(
     item_type: "product" | "complaint",
@@ -444,7 +478,9 @@ function Index() {
       let lit = literature;
       if (useLiterature && lit.length === 0) {
         try {
-          const { items } = await literatureFn({ data: { query: q, yearsBack: 5, limit: 25, ingredients: litIngredients } });
+          const { items } = await literatureFn({
+            data: { query: safeQuery, yearsBack: 5, limit: 25, ingredients: litIngredients },
+          });
           lit = items;
           if (isCurrent()) setLiterature(items);
         } catch {
@@ -453,17 +489,29 @@ function Index() {
       }
       const { markdown } = await reportFn({
         data: {
-          complaint: q,
+          complaint: safeQuery || "Unspecified complaint",
           products: matches.slice(0, 6).map((m) => ({
             name: m.product,
             matchedIndications: m.matchedIndications,
             otherIndications: m.otherIndications,
-            passages: m.passages.slice(0, 6).map((p) => ({
-              section: p.section,
-              page: p.page,
-              sourceName: p.sourceName ?? null,
-              text: p.text.slice(0, 800),
-            })),
+            passages: [
+              ...m.passages.slice(0, 6).map((p) => ({
+                section: p.section,
+                page: p.page,
+                sourceName: p.sourceName ?? null,
+                text: p.text.slice(0, 800),
+              })),
+              // Uploaded passages support a product only when they name it.
+              ...(currentUploads?.items ?? [])
+                .filter((p) => p.products.includes(m.product))
+                .slice(0, 2)
+                .map((p) => ({
+                  section: null,
+                  page: p.page,
+                  sourceName: p.title,
+                  text: p.text.slice(0, 800),
+                })),
+            ],
           })),
           literature: (useLiterature ? lit : []).slice(0, 10).map((l) => ({
             title: l.title,
@@ -481,7 +529,7 @@ function Index() {
       const historyId = historyIdsRef.current.get(q) ?? null;
       track({
         event_type: "report_generated",
-        complaint_raw: q,
+        complaint_raw: safeQuery,
         report_id: historyId,
         result_count: matches.length,
       });
@@ -633,6 +681,10 @@ function Index() {
             </p>
 
             <div className="mx-auto mt-9 max-w-3xl">{searchBox}</div>
+            <p className="mx-auto mt-3 max-w-2xl text-xs text-muted-foreground">
+              Please don't enter patient names or numbers. Only recognised clinical terms are saved
+              or used to search the literature.
+            </p>
 
             <label className="mx-auto mt-4 inline-flex cursor-pointer items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm shadow-sm transition-colors hover:bg-accent">
               <input
@@ -750,23 +802,23 @@ function Index() {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {session && (
+                    {session && safeQuery && (
                       <Button
                         variant="outline"
                         size="sm"
                         className="h-10 flex-1 gap-1.5 rounded-full sm:flex-none"
                         onClick={() =>
-                          onToggleFavorite("complaint", query.trim().toLowerCase(), query.trim())
+                          onToggleFavorite("complaint", safeQuery.toLowerCase(), safeQuery)
                         }
                       >
                         <Star
                           className={`h-4 w-4 ${
-                            favorites.has(`complaint:${query.trim().toLowerCase()}`)
+                            favorites.has(`complaint:${safeQuery.toLowerCase()}`)
                               ? "fill-primary text-primary"
                               : ""
                           }`}
                         />
-                        {favorites.has(`complaint:${query.trim().toLowerCase()}`)
+                        {favorites.has(`complaint:${safeQuery.toLowerCase()}`)
                           ? "Saved"
                           : "Save complaint"}
                       </Button>
@@ -943,6 +995,9 @@ function Index() {
                 )}
               </>
             )}
+            {session && currentUploads && (
+              <UploadedPassages passages={currentUploads.items} error={currentUploads.failed} />
+            )}
           </main>
         </>
       )}
@@ -1107,7 +1162,8 @@ function EmptyResults({ query }: { query: string }) {
 
 /** Absolute path used as the /auth `next` target, preserving the chosen query. */
 function authNext(q: string): string {
-  const trimmed = q.trim();
+  // This address passes through the sign-in providers: clinical terms only.
+  const trimmed = clinicalText(q);
   return trimmed ? `/?q=${encodeURIComponent(trimmed)}` : "/";
 }
 
@@ -1296,7 +1352,7 @@ function ClinicalReport({
               variant="secondary"
               size="sm"
               onClick={() => {
-                track({ event_type: "report_exported", complaint_raw: complaint });
+                track({ event_type: "report_exported", complaint_raw: clinicalText(complaint) });
                 window.print();
               }}
               className="h-9 flex-1 gap-1.5 rounded-full sm:flex-none"

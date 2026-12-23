@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireActiveUser } from "@/lib/active-user";
 import { bumpCounter } from "@/lib/profile.server";
 import { isMissingRelationError } from "@/lib/db-errors";
+import { clinicalText } from "@/lib/clinical-text";
 import { HistoryInput, FavInput } from "@/lib/profile.schemas";
 
 /** Creates the profile on first sign-in and refreshes sign-in timestamps afterwards. */
@@ -70,11 +71,17 @@ export const saveSearchHistory = createServerFn({ method: "POST" })
   .middleware([requireActiveUser])
   .inputValidator((d: unknown) => HistoryInput.parse(d))
   .handler(async ({ data, context }) => {
+    // Only the clinical part is kept; with none there is nothing useful to reopen.
+    const query = clinicalText(data.query);
+    if (!query) {
+      await bumpCounter(context, "search_count");
+      return { id: null };
+    }
     const { data: row, error } = await context.supabase
       .from("search_history")
       .insert({
         user_id: context.userId,
-        query: data.query,
+        query,
         products: data.products,
         result_count: data.result_count,
         report_markdown: data.report_markdown ?? null,
@@ -137,14 +144,18 @@ export const toggleFavorite = createServerFn({ method: "POST" })
       .eq("item_key", data.item_key)
       .maybeSingle();
     if (existing) {
+      // Matched on the key as given, so favourites saved earlier can still be removed.
       await context.supabase.from("favorites").delete().eq("id", existing.id);
       return { favorited: false };
     }
+    // A saved complaint is free text: keep its clinical part only.
+    const complaint = data.item_type === "complaint" ? clinicalText(data.item_key) : null;
+    if (complaint === "") throw new Error("This search has no clinical terms to save");
     const { error } = await context.supabase.from("favorites").insert({
       user_id: context.userId,
       item_type: data.item_type,
-      item_key: data.item_key,
-      label: data.label ?? data.item_key,
+      item_key: complaint ?? data.item_key,
+      label: complaint ? clinicalText(data.label ?? "") || complaint : (data.label ?? data.item_key),
       payload: (data.payload ?? null) as never,
     });
     if (error) throw new Error(error.message);
