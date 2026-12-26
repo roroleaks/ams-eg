@@ -1,16 +1,16 @@
-// Stylized product icons — one cohesive sage/cream visual language.
-import wfsPlus from "@/assets/products/wfs-plus.png";
-import ovaMax from "@/assets/products/ova-max.png";
-import polysitol from "@/assets/products/polysitol.png";
-import preconceptionPlus from "@/assets/products/preconception-plus.png";
-import metrioMed from "@/assets/products/metriomed.png";
-import fibroMed from "@/assets/products/fibromed.png";
-import breastWell from "@/assets/products/breast-well.png";
-import uticyst from "@/assets/products/uticyst.png";
-import mfsPlus from "@/assets/products/mfs-plus.png";
-import motilityMax from "@/assets/products/motility-max.png";
-import penaMax from "@/assets/products/penamax.png";
-import qWell from "@/assets/products/q-well.png";
+// AMS product photos, cropped to the bottle (960px tall, transparent background).
+import wfsPlus from "@/assets/products/wfs-plus.webp";
+import ovaMax from "@/assets/products/ova-max.webp";
+import polysitol from "@/assets/products/polysitol.webp";
+import preconceptionPlus from "@/assets/products/preconception-plus.webp";
+import metrioMed from "@/assets/products/metriomed.webp";
+import fibroMed from "@/assets/products/fibromed.webp";
+import breastWell from "@/assets/products/breast-well.webp";
+import uticyst from "@/assets/products/uticyst.webp";
+import mfsPlus from "@/assets/products/mfs-plus.webp";
+import motilityMax from "@/assets/products/motility-max.webp";
+import penaMax from "@/assets/products/penamax.webp";
+import qWell from "@/assets/products/q-well.webp";
 
 export const PRODUCT_IMAGES: Record<string, string> = {
   "WFS Plus": wfsPlus,

@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  Check,
   Search,
   FileText,
   BookOpen,
@@ -57,7 +58,7 @@ import { isAdmin as isAdminFn } from "@/lib/admin.functions";
 import { useSessionTracker } from "@/lib/session";
 import { AuthGate, useAuthGate } from "@/components/auth-gate";
 import { useAuth } from "@/lib/auth-context";
-import { getProductImage } from "@/data/product-images";
+import { ProductPhoto } from "@/components/product-photo";
 
 const COMPLAINTS: string[] = [
   "Low AMH",
@@ -860,6 +861,13 @@ function Index() {
                     <ProductCard
                       key={m.product}
                       index={i}
+                      // First card full width; the last one too when it would sit alone in its row.
+                      featured={i === 0 || (i === matches.length - 1 && matches.length % 2 === 0)}
+                      closest={
+                        i === 0 &&
+                        matches.length > 1 &&
+                        Math.round(m.score * 100) > Math.round(matches[1].score * 100)
+                      }
                       match={m}
                       complaint={query}
                       literature={literature}
@@ -1501,6 +1509,8 @@ function ProductCard({
   favorited,
   onToggleFavorite,
   index,
+  featured,
+  closest,
 }: {
   match: ProductMatch;
   complaint: string;
@@ -1511,9 +1521,17 @@ function ProductCard({
   favorited: boolean;
   onToggleFavorite: () => void;
   index: number;
+  /** Full-width card with the photo beside the text. */
+  featured: boolean;
+  /** Scores strictly higher than every other result. */
+  closest: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const img = getProductImage(match.product);
+  // Matched indications first, then every other official one.
+  const indications = [
+    ...match.matchedIndications,
+    ...match.allIndications.filter((i) => !match.matchedIndications.includes(i)),
+  ];
   const evidence = evidenceLevel(match);
 
   const rationale = match.passages[0]?.text ?? null;
@@ -1526,208 +1544,219 @@ function ProductCard({
     [literature, complaint, match.product],
   );
 
+  const percent = Math.round(match.score * 100);
+
   return (
     <article
       style={{ animationDelay: `${Math.min(index, 6) * 45}ms` }}
-      className="surface-card hover-lift animate-fade-in flex flex-col overflow-hidden hover:border-primary/30"
+      className={`surface-card animate-fade-in flex flex-col overflow-hidden transition-colors hover:border-primary/40 ${
+        featured ? "md:flex-row lg:col-span-2" : ""
+      }`}
     >
-      <div className="flex gap-3 border-b border-border/70 bg-gradient-surface p-4 sm:gap-4 sm:p-5">
-        {img && (
-          <div className="grid h-20 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-card p-1.5 ring-1 ring-border sm:h-24 sm:w-20">
-            <img
-              src={img}
-              alt={match.product}
-              loading="lazy"
-              className="h-full w-full object-contain"
-            />
-          </div>
+      <div className={`relative shrink-0 ${featured ? "md:w-[19rem] lg:w-[23rem]" : ""}`}>
+        <ProductPhoto
+          product={match.product}
+          className={featured ? "h-80 md:h-full md:min-h-[27rem]" : "h-80"}
+          imageClassName={featured ? "h-72 md:h-[23rem]" : "h-72"}
+        />
+        {closest && (
+          <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-brand-blue px-3 py-1 text-xs font-semibold text-white shadow-sm">
+            Closest match
+          </span>
         )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="min-w-0 break-words text-base font-semibold tracking-tight text-foreground sm:truncate sm:text-lg">
+        {canFavorite && (
+          <button
+            type="button"
+            onClick={onToggleFavorite}
+            aria-label={favorited ? "Remove from favorites" : "Add to favorites"}
+            title={favorited ? "Remove from favorites" : "Add to favorites"}
+            className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full bg-card/90 text-muted-foreground shadow-sm ring-1 ring-border transition-colors hover:text-primary"
+          >
+            <Star className={`h-5 w-5 ${favorited ? "fill-primary text-primary" : ""}`} />
+          </button>
+        )}
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex-1 space-y-4 p-4 text-sm sm:space-y-5 sm:p-6">
+          <div>
+            <h3
+              className={`break-words font-bold tracking-tight text-brand-blue ${
+                featured ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
+              }`}
+            >
               {match.product}
             </h3>
-
-            {canFavorite && (
-              <button
-                type="button"
-                onClick={onToggleFavorite}
-                aria-label={favorited ? "Remove from favorites" : "Add to favorites"}
-                title={favorited ? "Remove from favorites" : "Add to favorites"}
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
-              >
-                <Star className={`h-4 w-4 ${favorited ? "fill-primary text-primary" : ""}`} />
-              </button>
-            )}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${evidence.cls}`}
-            >
-              <ShieldCheck className="h-3 w-3" />
-              {evidence.label}
-            </span>
-            {relevantLit.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                <BookOpen className="h-3 w-3" /> Recent literature
+            <div className="mt-3 flex items-center gap-3">
+              <div aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+                />
+              </div>
+              <span className="text-sm font-semibold tabular-nums text-foreground">
+                {percent}% match
               </span>
-            )}
-            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-              {Math.round(match.score * 100)}% match
-            </span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {match.matchedIndications.slice(0, 4).map((ind) => (
-              <Badge key={ind} className="rounded-full text-[11px] font-medium">
-                {ind}
-              </Badge>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex-1 space-y-4 p-4 text-sm sm:space-y-5 sm:p-5">
-        <Section title="Official indications" icon={<ClipboardList className="h-3.5 w-3.5" />}>
-          <ul className="ml-4 list-disc space-y-1 text-foreground/90">
-            {match.allIndications.slice(0, 6).map((i) => (
-              <li key={i}>{i}</li>
-            ))}
-          </ul>
-        </Section>
-
-        <Section title="Why it matches this complaint" icon={<Activity className="h-3.5 w-3.5" />}>
-          <p className="leading-relaxed text-foreground/90">
-            {match.matchedIndications.length
-              ? `Officially indicated for ${match.matchedIndications
-                  .slice(0, 3)
-                  .join(", ")
-                  .toLowerCase()} — directly addressing "${complaint}".`
-              : `Indicated for related conditions in the AMS complaint database.`}
-            {rationale ? ` ${rationale.slice(0, 220).trim()}…` : ""}
-          </p>
-        </Section>
-
-        {(relevantLit.length > 0 || literatureReady) && (
-          <Section title="Evidence & literature rationale" icon={<FlaskConical className="h-3.5 w-3.5" />}>
-            {relevantLit.length > 0 ? (
-              <>
-                <ul className="space-y-2">
-                  {relevantLit.map(({ paper: l, match: link }) => (
-                    <li key={l.url} className="text-xs leading-relaxed text-foreground/90">
-                      <a
-                        href={l.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-primary hover:underline"
-                      >
-                        {l.title.slice(0, 120)}
-                      </a>
-                      <span className="text-muted-foreground">
-                        {" "}
-                        — {l.journal}, {l.year}
-                      </span>
-                      <span className="mt-0.5 block text-muted-foreground">
-                        {link.level === "direct" ? "Direct match" : "Partial match"} · Studied ingredient:{" "}
-                        {link.ingredients.join(", ")}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                  Evidence is for the ingredient, not for this product. Doses in studies may differ from the label.
-                </p>
-              </>
-            ) : (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                This search found no recent human trial or systematic review linking this product&apos;s key label
-                ingredients to this complaint.
-              </p>
-            )}
-          </Section>
-        )}
-
-        {match.otherIndications.length > 0 && (
-          <Section title="Related complaints" icon={<Pill className="h-3.5 w-3.5" />}>
-            <div className="flex flex-wrap gap-1.5">
-              {match.otherIndications.map((i) => (
-                <span
-                  key={i}
-                  className="rounded-full border border-border bg-muted/50 px-2.5 py-0.5 text-[11px] text-muted-foreground"
-                >
-                  {i}
-                </span>
-              ))}
             </div>
-          </Section>
-        )}
-      </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${evidence.cls}`}
+              >
+                <ShieldCheck className="h-3 w-3" />
+                {evidence.label}
+              </span>
+              {relevantLit.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                  <BookOpen className="h-3 w-3" /> Recent literature
+                </span>
+              )}
+            </div>
+          </div>
 
-      {match.passages.length > 0 && (
-        <div className="border-t border-border/70 p-4">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-10 w-full gap-1.5 rounded-full"
-            onClick={() => {
-              if (!open) {
-                track({ event_type: "product_details_opened", product_id: match.product });
-              }
-              setOpen((o) => !o);
-            }}
-            aria-expanded={open}
-          >
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
-            />
-            {open ? "Hide details" : "View details"}
-          </Button>
-          {open && (
-            <ol className="animate-fade-in mt-3 space-y-3">
-              {match.passages.map((p, i) => (
-                <li key={i} className="rounded-xl border border-border/70 bg-background p-3.5">
-                  <p className="text-[13px] leading-relaxed text-foreground/90">{p.text}</p>
-                  {(p.sourceName || p.section || p.page != null) && (
-                    <a
-                      href={
-                        p.sourceFile
-                          ? `${p.sourceFile}${p.page != null ? `#page=${p.page}` : ""}`
-                          : "#"
-                      }
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() =>
-                        track({
-                          event_type: "evidence_report_opened",
-                          product_id: match.product,
-                          reference_id: `${p.sourceName ?? "source"}${p.page != null ? `#${p.page}` : ""}`,
-                        })
-                      }
-                      className="mt-2.5 inline-flex flex-wrap items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] text-primary transition-colors hover:border-primary/40 hover:bg-primary/5"
-                    >
-                      <BookOpen className="h-3 w-3" />
-                      <span className="font-medium">{p.sourceName ?? "Source"}</span>
-                      {p.section && p.section !== p.text && (
-                        <>
-                          <span className="text-muted-foreground">·</span>
-                          <span className="text-foreground/80">{p.section}</span>
-                        </>
-                      )}
-                      {p.page != null && (
-                        <>
-                          <span className="text-muted-foreground">·</span>
-                          <span className="inline-flex items-center gap-1">
-                            <FileText className="h-3 w-3" /> p. {p.page}
-                          </span>
-                        </>
-                      )}
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ol>
+          <div className="rounded-xl bg-primary/5 p-3.5 sm:p-4">
+            <Section
+              title="Why it matches this complaint"
+              icon={<Activity className="h-3.5 w-3.5" />}
+            >
+              <p className="leading-relaxed text-foreground/90">
+                {match.matchedIndications.length
+                  ? `Officially indicated for ${match.matchedIndications
+                      .slice(0, 3)
+                      .join(", ")} — directly addressing "${complaint}".`
+                  : `Indicated for related conditions in the AMS complaint database.`}
+                {rationale ? ` ${rationale.slice(0, 220).trim()}…` : ""}
+              </p>
+            </Section>
+          </div>
+
+          <Section title="Official indications" icon={<ClipboardList className="h-3.5 w-3.5" />}>
+            <ul className="flex flex-wrap gap-1.5">
+              {indications.map((i) => {
+                const matched = match.matchedIndications.includes(i);
+                return (
+                  <li
+                    key={i}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${
+                      matched
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-foreground/90"
+                    }`}
+                  >
+                    {matched && <><Check aria-hidden="true" className="h-3 w-3" /><span className="sr-only">Matches this complaint: </span></>}
+                    {i}
+                  </li>
+                );
+              })}
+            </ul>
+          </Section>
+
+          {(relevantLit.length > 0 || literatureReady) && (
+            <Section title="Evidence & literature rationale" icon={<FlaskConical className="h-3.5 w-3.5" />}>
+              {relevantLit.length > 0 ? (
+                <>
+                  <ul className="space-y-2">
+                    {relevantLit.map(({ paper: l, match: link }) => (
+                      <li key={l.url} className="text-xs leading-relaxed text-foreground/90">
+                        <a
+                          href={l.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-primary hover:underline"
+                        >
+                          {l.title.slice(0, 120)}
+                        </a>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          — {[l.journal, l.year].filter(Boolean).join(", ")}
+                        </span>
+                        <span className="mt-0.5 block text-muted-foreground">
+                          {link.level === "direct" ? "Direct match" : "Partial match"} · Studied ingredient:{" "}
+                          {link.ingredients.join(", ")}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                    Evidence is for the ingredient, not for this product. Doses in studies may differ from the label.
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  This search found no recent human trial or systematic review linking this product&apos;s key label
+                  ingredients to this complaint.
+                </p>
+              )}
+            </Section>
           )}
         </div>
-      )}
+
+        {match.passages.length > 0 && (
+          <div className="border-t border-border/70 p-4">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-10 w-full gap-1.5 rounded-full"
+              onClick={() => {
+                if (!open) {
+                  track({ event_type: "product_details_opened", product_id: match.product });
+                }
+                setOpen((o) => !o);
+              }}
+              aria-expanded={open}
+            >
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+              />
+              {open ? "Hide details" : "View details"}
+            </Button>
+            {open && (
+              <ol className="animate-fade-in mt-3 space-y-3">
+                {match.passages.map((p, i) => (
+                  <li key={i} className="rounded-xl border border-border/70 bg-background p-3.5">
+                    <p className="text-[13px] leading-relaxed text-foreground/90">{p.text}</p>
+                    {(p.sourceName || p.section || p.page != null) && (
+                      <a
+                        href={
+                          p.sourceFile
+                            ? `${p.sourceFile}${p.page != null ? `#page=${p.page}` : ""}`
+                            : "#"
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() =>
+                          track({
+                            event_type: "evidence_report_opened",
+                            product_id: match.product,
+                            reference_id: `${p.sourceName ?? "source"}${p.page != null ? `#${p.page}` : ""}`,
+                          })
+                        }
+                        className="mt-2.5 inline-flex flex-wrap items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] text-primary transition-colors hover:border-primary/40 hover:bg-primary/5"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        <span className="font-medium">{p.sourceName ?? "Source"}</span>
+                        {p.section && p.section !== p.text && (
+                          <>
+                            <span className="text-muted-foreground">·</span>
+                            <span className="text-foreground/80">{p.section}</span>
+                          </>
+                        )}
+                        {p.page != null && (
+                          <>
+                            <span className="text-muted-foreground">·</span>
+                            <span className="inline-flex items-center gap-1">
+                              <FileText className="h-3 w-3" /> p. {p.page}
+                            </span>
+                          </>
+                        )}
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
+      </div>
     </article>
   );
 }

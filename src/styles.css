@@ -238,6 +238,18 @@
 }
 
 /* Soft leaf-green and capsule-blue glow behind the landing and sign-in screens. */
+/* Backdrop for product photos: tinted enough for the white bottles to stand out. */
+@utility product-stage {
+  overflow: hidden;
+  background-image:
+    radial-gradient(closest-side at 50% 46%, oklch(1 0 0 / 0.75), transparent),
+    linear-gradient(150deg, oklch(0.93 0.05 140), oklch(0.92 0.035 255));
+}
+
+@utility product-shadow {
+  filter: drop-shadow(0 14px 14px oklch(0.3 0.06 260 / 0.28));
+}
+
 @utility brand-backdrop {
   background-image:
     radial-gradient(42rem 26rem at 8% 0%, oklch(0.721 0.162 131.5 / 0.2), transparent 70%),

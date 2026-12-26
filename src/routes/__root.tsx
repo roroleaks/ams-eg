@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "../lib/auth-context";
+import { APP_VERSION } from "../lib/version";
 
 function NotFoundComponent() {
   return (
@@ -131,6 +132,10 @@ function RootComponent() {
          <footer className="fixed inset-x-0 bottom-0 z-50 border-t border-border/50 bg-background py-2 text-center print:hidden">
            <p className="text-[10px] text-muted-foreground">
              Copyrights@RaoufRoshdy2026
+             <span aria-hidden="true" className="mx-2">
+               ·
+             </span>
+             Version {APP_VERSION}
              <span aria-hidden="true" className="mx-2">
                ·
              </span>
