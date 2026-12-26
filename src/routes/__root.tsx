@@ -129,7 +129,20 @@ function RootComponent() {
       <AuthProvider>
         <Outlet />
          <footer className="fixed inset-x-0 bottom-0 z-50 border-t border-border/50 bg-background py-2 text-center print:hidden">
-           <p className="text-[10px] text-muted-foreground">Copyrights@RaoufRoshdy2026</p>
+           <p className="text-[10px] text-muted-foreground">
+             Copyrights@RaoufRoshdy2026
+             <span aria-hidden="true" className="mx-2">
+               ·
+             </span>
+             <a
+               href="https://americamedic.com/"
+               target="_blank"
+               rel="noopener noreferrer"
+               className="text-xs font-semibold text-brand-blue underline-offset-2 hover:underline"
+             >
+               AMS Global<span className="sr-only"> website (opens in a new tab)</span>
+             </a>
+           </p>
          </footer>
       </AuthProvider>
     </QueryClientProvider>
