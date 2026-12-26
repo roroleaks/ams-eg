@@ -1,9 +1,9 @@
 import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, ExternalLink, Pill } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import { PRODUCT_DB, complaintsFor } from "@/data/complaints";
 import { PRODUCT_INGREDIENTS, wikiUrl } from "@/data/product-ingredients";
-import { getProductImage } from "@/data/product-images";
+import { ProductPhoto } from "@/components/product-photo";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/products")({
@@ -57,7 +57,6 @@ function ProductsPage() {
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {PRODUCT_DB.map((product) => {
-            const image = getProductImage(product.name);
             const ingredients = PRODUCT_INGREDIENTS[product.name] ?? [];
             const indications = complaintsFor(product.name);
             return (
@@ -65,18 +64,7 @@ function ProductsPage() {
                 key={product.name}
                 className="flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm transition-shadow hover:shadow-md"
               >
-                <div className="flex items-center justify-center bg-gradient-surface p-6">
-                  {image ? (
-                    <img
-                      src={image}
-                      alt={product.name}
-                      className="h-40 w-auto object-contain drop-shadow-sm"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <Pill className="h-16 w-16 text-muted-foreground/40" />
-                  )}
-                </div>
+                <ProductPhoto product={product.name} className="h-80" imageClassName="h-72" />
 
                 <div className="flex flex-1 flex-col gap-4 p-5">
                   <h2 className="text-lg font-semibold tracking-tight text-brand-blue">
