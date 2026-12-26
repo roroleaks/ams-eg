@@ -1,4 +1,4 @@
-// AMS product photos, cropped to the bottle (960px tall, transparent background).
+// AMS product photos from americamedic.com, cropped to the bottle (about 1040px tall, transparent background).
 import wfsPlus from "@/assets/products/wfs-plus.webp";
 import ovaMax from "@/assets/products/ova-max.webp";
 import polysitol from "@/assets/products/polysitol.webp";
